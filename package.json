@@ -1,0 +1,10 @@
+{
+  "name": "derelict-empires-cartographer",
+  "productName": "Derelict Empires Cartographer",
+  "version": "1.0.0",
+  "description": "Galaxy, sector and solar-system map editor for Derelict Empires",
+  "main": "main.js",
+  "author": "Caelen Pagnucco",
+  "scripts": { "start": "electron .", "build-win": "electron-packager . \"Derelict Empires Cartographer\" --platform=win32 --arch=x64 --icon=icon.ico --out=dist --overwrite --ignore=^/dist --ignore=^/names.json" },
+  "devDependencies": { "@electron/packager": "^18.0.0", "electron": "^33.0.0" }
+}

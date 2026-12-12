@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Derelict Empires Cartographer</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; media-src 'self' blob:">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand"><span class="sigil">◈</span> DERELICT EMPIRES <b>CARTOGRAPHER</b></div>
+    <div class="menu" data-menu="file"><button>File</button>
+      <div class="drop">
+        <button data-act="new">New empty map<kbd>Ctrl+N</kbd></button>
+        <button data-act="open">Open…<kbd>Ctrl+O</kbd></button>
+        <button data-act="save">Save<kbd>Ctrl+S</kbd></button>
+        <button data-act="saveas">Save As…<kbd>Ctrl+Shift+S</kbd></button>
+        <hr>
+        <button data-act="recover">Recover autosave</button>
+      </div>
+    </div>
+    <div class="menu" data-menu="gen"><button>Generate</button>
+      <div class="drop">
+        <button data-act="generate">New procedural galaxy…<kbd>Ctrl+G</kbd></button>
+        <button data-act="regen">Regenerate Oblivion sectors<kbd>Ctrl+R</kbd></button>
+        <button data-act="relanes">Rebuild lanes</button>
+        <button data-act="reempires">Re-seed empires</button>
+      </div>
+    </div>
+    <div class="menu" data-menu="view"><button>View</button>
+      <div class="drop">
+        <label><input type="checkbox" data-tog="showLanes" checked> Hyperlanes</label>
+        <label><input type="checkbox" data-tog="showSectorBorders" checked> Sector borders</label>
+        <label><input type="checkbox" data-tog="showNames" checked> System names</label>
+        <label><input type="checkbox" data-tog="showLabels" checked> Territory / sector labels</label>
+        <label><input type="checkbox" data-tog="showTerritory" checked> Territory</label>
+        <label><input type="checkbox" data-tog="showGlow" checked> Galaxy glow</label>
+        <label><input type="checkbox" data-tog="showGrid"> Chunk grid</label>
+        <hr>
+        <button data-act="backdrop">Add image layer…</button>
+        <button data-act="toolbounds">Map bounds…<kbd>C</kbd></button>
+        <button data-act="fitgalaxy">Fit galaxy to bounds</button>
+        <button data-act="frame">Frame galaxy<kbd>F</kbd></button>
+      </div>
+    </div>
+    <div class="menu" data-menu="export"><button>Export</button>
+      <div class="drop">
+        <button data-act="png">PNG — current view (2×)</button>
+        <button data-act="pngfull">PNG — whole galaxy (4096²)</button>
+        <button data-act="record">Timeline video (MP4)…</button>
+        <hr>
+        <button data-act="hyperborea">Hyperborea level…</button>
+        <button data-act="ue5">UE5 galaxy data (JSON)</button>
+        <button data-act="sectormap">Sector ID map (PNG)</button>
+        <button data-act="maskmap">Core / Oblivion mask (PNG)</button>
+      </div>
+    </div>
+    <button class="exbtn" data-act="explorer" title="Search the galaxy (Ctrl+F)">🔭 Explorer</button>
+    <div class="sep"></div>
+    <button class="icon" data-act="undo" title="Undo (Ctrl+Z)">↶</button>
+    <button class="icon" data-act="redo" title="Redo (Ctrl+Y)">↷</button>
+    <div class="seg" id="modeSeg">
+      <button data-mode="political" class="on">Political</button>
+      <button data-mode="sectors">Themes</button>
+      <button data-mode="kind">Core / Oblivion</button>
+    </div>
+    <div class="crumb" id="crumb"></div>
+  </header>
+
+  <div id="main">
+    <nav id="tools"></nav>
+    <div id="stage">
+      <canvas id="cv"></canvas>
+      <div id="status"></div>
+      <div id="toast"></div>
+    </div>
+    <aside id="inspector"></aside>
+  </div>
+
+  <footer id="timeline">
+    <div class="tl-controls">
+      <button class="icon" id="tlPlay" title="Play / pause (Space)">▶</button>
+      <button class="icon rec" id="tlRec" title="Record video">●</button>
+      <div class="tl-date" id="tlDate">Base state</div>
+    </div>
+    <div class="tl-track" id="tlTrack"></div>
+    <div class="tl-edit" id="tlEdit"></div>
+  </footer>
+</div>
+<div id="modal" class="hidden"></div>
+<input type="file" id="fileInput" class="hidden">
+
+<script src="js/data.js"></script>
+<script src="js/core.js"></script>
+<script src="js/gen.js"></script>
+<script src="js/galaxy.js"></script>
+<script src="js/system.js"></script>
+<script src="js/io.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
