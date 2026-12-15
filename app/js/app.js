@@ -444,7 +444,7 @@
     if (!d.moved) return;
     const b = d.body;
     b.ring = V.ringAt(S.mouse.sx, S.mouse.sy);
-    b.angle = V.angleAt(S.mouse.sx, S.mouse.sy) - V.t * V.orbitSpeed(b.ring) * V.speed;
+    b.angle = V.angleFor(b, V.angleAt(S.mouse.sx, S.mouse.sy));
     if (b.ring > (sys().rings || 0)) sys().rings = b.ring;
     redraw();
   }
@@ -641,6 +641,7 @@
     b += `<div class="row"><label>EVE spacing</label><input type="checkbox" data-vspacing ${V.spacing === "eve" ? "checked" : ""} title="Each ring 30% further out than the last, as the game spaces orbits"><label style="width:auto">Drop lines</label><input type="checkbox" data-vtog="dropLines" ${V.dropLines ? "checked" : ""}></div>`;
     b += `<div class="row"><label>View</label><button data-act="viewtop" title="T">${V.cam.pitch >= 89 ? "Tilted" : "Top-down"}</button><button data-act="viewreset" title="F">Reset view</button></div>`;
     b += `<div class="row"><label>Orbit tilts</label><button data-act="tiltreroll">Re-roll</button><button data-act="tiltflat">Flatten all</button></div>`;
+    b += `<div class="row"><label>Orbit shapes</label><button data-act="eccreroll" title="New eccentricities and periapses">Re-roll</button><button data-act="ecccircle" title="Every orbit a circle">Circular</button></div>`;
     b += `<textarea data-sysfield="notes" placeholder="Notes / lore">${esc(s.notes || "")}</textarea>`;
     b += loreRow(s.lore, "data-sysfield=\"lore\"");
     b += `<div class="btns"><button data-act="back">← Galaxy (Esc)</button><button data-act="regensys">Re-roll contents</button><button class="danger" data-act="clearbodies">Clear all bodies</button></div>`;
@@ -687,6 +688,9 @@
     e += `<div class="row"><label>Position</label><input type="range" min="0" max="359" step="1" value="${deg}" data-mangle data-mi="${j}" title="Where it sits round its planet"><span>${deg}°</span></div>`;
     e += `<div class="row"><label>Inclination</label><input type="range" min="0" max="90" step="0.5" value="${mt.incl}" data-mtilt="incl" data-mi="${j}"><span>${mt.incl}°</span></div>`;
     e += `<div class="row"><label>Tilt direction</label><input type="range" min="0" max="359" step="1" value="${mt.node}" data-mtilt="node" data-mi="${j}"><span>${mt.node}°</span></div>`;
+    { const me = DE.eccOf(m, "moon", bd.id + ":m" + j);
+      e += `<div class="row"><label>Eccentricity</label><input type="range" min="0" max="0.6" step="0.005" value="${me.ecc}" data-mecc="ecc" data-mi="${j}" title="0: a circle · higher: a longer ellipse, the planet off-centre"><span>${me.ecc}</span></div>`;
+      e += `<div class="row"><label>Periapsis</label><input type="range" min="0" max="359" step="1" value="${me.peri}" data-mecc="peri" data-mi="${j}" title="Where round its planet it comes closest"><span>${me.peri}°</span></div>`; }
     e += `<div class="row"><label>Colony owner</label><select data-mfield="owner" data-mi="${j}">${factionOptions(m.owner || "")}</select></div>`;
     if (m.owner) e += `<div class="row"><label>Colony</label><span class="n" style="flex:1">${esc(colonySummary(m))}</span><button data-colonyedit="${j}">Set up…</button></div>`;
     const tset = new Set(m.traits || []);
@@ -720,6 +724,9 @@
     { const tl = DE.tiltOf(bd, bd.kind === "belt" ? "belt" : "planet");
       e += `<div class="row"><label>Inclination</label><input type="range" min="0" max="90" step="0.5" value="${tl.incl}" data-btilt="incl"><span>${tl.incl}°</span></div>`;
       e += `<div class="row"><label>Tilt direction</label><input type="range" min="0" max="359" step="1" value="${tl.node}" data-btilt="node" title="Where round the star the orbit rises above the plane"><span>${tl.node}°</span></div>`; }
+    if (bd.kind !== "belt") { const be = DE.eccOf(bd, "planet");
+      e += `<div class="row"><label>Eccentricity</label><input type="range" min="0" max="0.6" step="0.005" value="${be.ecc}" data-becc="ecc" title="0: a circle · higher: a longer ellipse, the star off-centre"><span>${be.ecc}</span></div>`;
+      e += `<div class="row"><label>Periapsis</label><input type="range" min="0" max="359" step="1" value="${be.peri}" data-becc="peri" title="Where round the star the orbit comes closest"><span>${be.peri}°</span></div>`; }
     if (bd.kind !== "belt") e += `<div class="row"><label>Colony owner</label><select data-bfield="owner">${factionOptions(bd.owner || "")}</select></div>`;
     if (bd.kind === "planet" && bd.owner) e += `<div class="row"><label>Colony</label><span class="n" style="flex:1">${esc(colonySummary(bd))}</span><button data-colonyedit="body">Set up…</button></div>`;
     if (bd.kind === "planet") {
@@ -793,6 +800,8 @@
     if (d.starnum) { const st = sys().stars[+S.selBody.split(":")[1]]; commitOncePer("st" + d.starnum); st[d.starnum] = +t.value; t.nextElementSibling.textContent = t.value; redraw(); return; }
     if (d.belt) { const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("bl" + bd.id + d.belt); bd[d.belt] = +t.value; t.nextElementSibling.textContent = (d.belt === "clump" ? "" : "×") + t.value; redraw(); return; }
     if (d.btilt) { const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("bt" + bd.id + d.btilt); const tl = DE.tiltOf(bd, bd.kind === "belt" ? "belt" : "planet"); bd.incl = tl.incl; bd.node = tl.node; bd[d.btilt] = +t.value; t.nextElementSibling.textContent = t.value + "°"; redraw(); return; }
+    if (d.becc) { const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("be" + bd.id + d.becc); const sh = DE.eccOf(bd, "planet"); bd.ecc = sh.ecc; bd.peri = sh.peri; bd[d.becc] = +t.value; t.nextElementSibling.textContent = t.value + (d.becc === "peri" ? "°" : ""); redraw(); return; }
+    if (d.mecc) { const bd = sys().bodies.find((x) => x.id === S.selBody), m = bd.moons[+d.mi]; commitOncePer("me" + bd.id + d.mi + d.mecc); const sh = DE.eccOf(m, "moon", bd.id + ":m" + d.mi); m.ecc = sh.ecc; m.peri = sh.peri; m[d.mecc] = +t.value; t.nextElementSibling.textContent = t.value + (d.mecc === "peri" ? "°" : ""); redraw(); return; }
     if (d.mnum === "size") { const bd = sys().bodies.find((x) => x.id === S.selBody), m = bd.moons[+d.mi]; commitOncePer("ms" + bd.id + d.mi); m.size = +t.value; t.nextElementSibling.textContent = t.value; redraw(); return; }
     if (d.mangle != null) { const bd = sys().bodies.find((x) => x.id === S.selBody), m = bd.moons[+d.mi]; commitOncePer("ma" + bd.id + d.mi); m.angle = (+t.value * Math.PI) / 180; t.nextElementSibling.textContent = t.value + "°"; redraw(); return; }
     if (d.mtilt) { const bd = sys().bodies.find((x) => x.id === S.selBody), m = bd.moons[+d.mi]; commitOncePer("mt" + bd.id + d.mi); const tl = DE.tiltOf(m, "moon", bd.id + ":m" + d.mi); m.incl = tl.incl; m.node = tl.node; m[d.mtilt] = +t.value; t.nextElementSibling.textContent = t.value + "°"; redraw(); return; }
@@ -841,7 +850,7 @@
       else b = { id: DE.uid("B"), kind: "structure", ring: Math.max(1, ring - 1), angle: Math.random() * 6.28, type: DE.STRUCTURE_TYPES[0], traits: [], derelict: false };
       s.bodies.push(b); S.selBody = b.id;
     }
-    DE.tiltSystem(s, "fill");
+    DE.tiltSystem(s, "fill"); DE.eccSystem(s, "fill");
     DE.designate(s); renderInspector(); redraw();
   }
 
@@ -891,6 +900,8 @@
       case "viewreset": V.resetCam(); renderInspector(); redraw(); break;
       case "tiltreroll": { const s = sys(); if (!s) return; commit(); DE.tiltSystem(s, "reroll"); renderInspector(); redraw(); break; }
       case "tiltflat": { const s = sys(); if (!s) return; commit(); DE.tiltSystem(s, "flat"); renderInspector(); redraw(); break; }
+      case "eccreroll": { const s = sys(); if (!s) return; commit(); DE.eccSystem(s, "reroll"); renderInspector(); redraw(); break; }
+      case "ecccircle": { const s = sys(); if (!s) return; commit(); DE.eccSystem(s, "circular"); renderInspector(); redraw(); break; }
       case "survsel": case "unsurvsel": {
         const on = a === "survsel", list = [...S.selected].map((id) => DE.systemById(p, id)).filter(Boolean);
         if (!list.length) return;
@@ -921,7 +932,7 @@
       }
       case "delstar": { const s = sys(); commit(); s.stars.splice(+S.selBody.split(":")[1], 1); S.selBody = null; DE.designate(s); renderInspector(); redraw(); break; }
       case "delbody": { const s = sys(); commit(); s.bodies = s.bodies.filter((b) => b.id !== S.selBody); S.selBody = null; DE.designate(s); renderInspector(); redraw(); break; }
-      case "addmoon": { const bd = sys().bodies.find((x) => x.id === S.selBody); commit(); bd.moons = bd.moons || []; bd.moons.push({ id: DE.uid("M"), type: "Barren", size: 0.25, proper: "", traits: [], angle: Math.random() * 6.28 }); DE.tiltSystem(sys(), "fill"); DE.designate(sys()); renderInspector(); redraw(); break; }
+      case "addmoon": { const bd = sys().bodies.find((x) => x.id === S.selBody); commit(); bd.moons = bd.moons || []; bd.moons.push({ id: DE.uid("M"), type: "Barren", size: 0.25, proper: "", traits: [], angle: Math.random() * 6.28 }); DE.tiltSystem(sys(), "fill"); DE.eccSystem(sys(), "fill"); DE.designate(sys()); renderInspector(); redraw(); break; }
       case "kfadd": addKeyframe(); break;
       case "explorer": toggleExplorer(); break;
       case "toolbounds": setTool("bounds"); G.frame(p, W, Hh, 0.25); redraw(); break;
@@ -1040,12 +1051,13 @@
           stars: s.stars.map((st) => ({ designation: st.designation, typeId: st.type, type: DE.starType(st.type).name, scale: st.scale })),
           bodies: s.bodies.map((b) => {
             const tl = DE.tiltOf(b, b.kind === "belt" ? "belt" : "planet");
-            const base = { kind: b.kind, ring: b.ring, ringHeat: DE.ringHeat(s, b.ring), angle: +b.angle.toFixed(3), inclination: tl.incl, ascendingNode: tl.node, designation: b.designation, type: b.type, notes: b.notes || "", loreNote: b.lore || "",
+            const sh = DE.eccOf(b, b.kind === "belt" ? "belt" : "planet");
+            const base = { kind: b.kind, ring: b.ring, ringHeat: DE.ringHeat(s, b.ring), angle: +b.angle.toFixed(3), inclination: tl.incl, ascendingNode: tl.node, eccentricity: sh.ecc, periapsis: sh.peri, designation: b.designation, type: b.type, notes: b.notes || "", loreNote: b.lore || "",
               owner_country_id: fIdx.has(b.owner) ? fIdx.get(b.owner) : -1 };
             if (b.kind === "planet") Object.assign(base, {
               planetData: { planet_Display_Name: b.designation, planet_Name: b.proper || b.designation, gUId: gUId("PLANET", b.designation, next("P" + b.designation)), seed: b.seed || 0, type: b.type, planetClass: DE.planetType(b.type).cls, scale: b.size, environmental_Conditions: b.traits || [], planet_Amount_Of_Traits: (b.traits || []).length, resource_Deposits: [], mesh: "None", material: "None" },
               colony: b.colony || null,
-              moons: (b.moons || []).map((m, j) => ({ inclination: DE.tiltOf(m, "moon", b.id + ":m" + j).incl, ascendingNode: DE.tiltOf(m, "moon", b.id + ":m" + j).node, angle: +(m.angle || 0).toFixed(3), colony: m.colony || null, owner_country_id: fIdx.has(m.owner) ? fIdx.get(m.owner) : -1, planet_Display_Name: m.designation, planet_Name: m.proper || m.designation, gUId: gUId("MOON", m.designation, next("M" + m.designation)), type: m.type, scale: m.size, environmental_Conditions: m.traits || [] })) });
+              moons: (b.moons || []).map((m, j) => ({ inclination: DE.tiltOf(m, "moon", b.id + ":m" + j).incl, ascendingNode: DE.tiltOf(m, "moon", b.id + ":m" + j).node, eccentricity: DE.eccOf(m, "moon", b.id + ":m" + j).ecc, periapsis: DE.eccOf(m, "moon", b.id + ":m" + j).peri, angle: +(m.angle || 0).toFixed(3), colony: m.colony || null, owner_country_id: fIdx.has(m.owner) ? fIdx.get(m.owner) : -1, planet_Display_Name: m.designation, planet_Name: m.proper || m.designation, gUId: gUId("MOON", m.designation, next("M" + m.designation)), type: m.type, scale: m.size, environmental_Conditions: m.traits || [] })) });
             if (b.kind === "structure") base.derelict = !!b.derelict;
             if (b.kind === "belt") Object.assign(base, DE.beltSettings(b));
             return base;

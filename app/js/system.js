@@ -2,6 +2,9 @@
 // clouds and structures. Orbits sit in the system plane (x, y) when flat; z is up out of the plane. Each body and
 // moon has an inclination (`incl`, degrees from the plane) and a node (`node`, degrees round the star where its
 // orbit rises up through the plane). A body's `angle` is where it sits round the star, as before.
+// Orbits are ellipses with the star at one focus (Keplerian, as OpenVerse has them): `ecc` is the eccentricity
+// (0 a circle) and `peri` (degrees round the star, measured as `angle` is) where the orbit comes closest. The ring's
+// radius is the semi-major axis. Bodies go round at Kepler's pace: faster near the star, slower far out.
 (function () {
   const DE = window.DE;
   const D2R = Math.PI / 180, TAU = Math.PI * 2;
@@ -19,6 +22,61 @@
     return { incl: Math.round(incl * 10) / 10, node: Math.round(r.range(0, 360)) };
   };
   const tiltKind = (b) => (b.kind === "belt" ? "belt" : "planet");
+
+  // ---------- Orbit shape (data) ----------
+  // A body's default eccentricity and periapsis come from its id, as its tilt does. Planets: mostly near-circular,
+  // some 0.08-0.2, now and then up to 0.4. Moons rounder. Belts stay circular (the game's rings are round).
+  DE.rollEcc = function (key, kind) {
+    if (kind === "belt") return { ecc: 0, peri: 0 };
+    const r = DE.RNG(DE.hashStr(String(key) + "#ecc")), u = r();
+    let ecc;
+    if (kind === "moon") ecc = u < 0.7 ? r.range(0, 0.05) : u < 0.95 ? r.range(0.05, 0.15) : r.range(0.15, 0.3);
+    else ecc = u < 0.65 ? r.range(0, 0.08) : u < 0.93 ? r.range(0.08, 0.2) : r.range(0.2, 0.4);
+    return { ecc: Math.round(ecc * 1000) / 1000, peri: Math.round(r.range(0, 360)) };
+  };
+  DE.eccOf = function (o, kind, key) {
+    if (kind === "belt") return { ecc: 0, peri: 0 };
+    if (o.ecc != null && o.peri != null) return { ecc: DE.clamp(+o.ecc, 0, 0.9), peri: +o.peri };
+    return DE.rollEcc(o.id || key, kind);
+  };
+  // incl, node, ecc and peri together
+  DE.orbitOf = function (o, kind, key) { return Object.assign(DE.tiltOf(o, kind, key), DE.eccOf(o, kind, key)); };
+  // mode "fill": give bodies without a shape their default; "reroll": new random shapes; "circular": all round.
+  DE.eccSystem = function (sys, mode) {
+    const apply = (o, kind, key) => {
+      if (kind === "belt") { delete o.ecc; delete o.peri; return; }
+      if (mode === "circular") { o.ecc = 0; o.peri = 0; return; }
+      if (mode === "fill" && o.ecc != null && o.peri != null) return;
+      const e = DE.rollEcc(mode === "reroll" ? (o.id || key) + ":" + Math.random() : o.id || key, kind);
+      o.ecc = e.ecc; o.peri = e.peri;
+    };
+    for (const b of sys.bodies) {
+      apply(b, tiltKind(b), b.id);
+      (b.moons || []).forEach((m, j) => apply(m, "moon", b.id + ":m" + j));
+    }
+  };
+
+  // Kepler's equation. True anomaly <-> mean anomaly (radians) for eccentricity e < 1.
+  DE.trueToMean = function (nu, e) {
+    if (e <= 0) return nu;
+    const w = Math.atan2(Math.sin(nu), Math.cos(nu)), turns = nu - w; // solve in -pi..pi, keep the whole turns
+    const E = 2 * Math.atan2(Math.sqrt(1 - e) * Math.sin(w / 2), Math.sqrt(1 + e) * Math.cos(w / 2));
+    return turns + E - e * Math.sin(E);
+  };
+  DE.meanToTrue = function (M, e) {
+    if (e <= 0) return M;
+    const Mw = Math.atan2(Math.sin(M), Math.cos(M)), turns = M - Mw; // solve in -pi..pi, keep the whole turns
+    let E = e < 0.8 ? Mw : Math.PI * Math.sign(Mw || 1);
+    for (let k = 0; k < 12; k++) { const dE = (E - e * Math.sin(E) - Mw) / (1 - e * Math.cos(E)); E -= dE; if (Math.abs(dE) < 1e-12) break; }
+    return turns + 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(E / 2), Math.sqrt(1 - e) * Math.cos(E / 2));
+  };
+  // Where a body at `angle` (radians round the star) is after its mean anomaly has moved on by dM, on an orbit of
+  // eccentricity e with periapsis at periDeg.
+  DE.keplerAdvance = function (angle, e, periDeg, dM) {
+    if (e <= 0) return angle + dM;
+    const w = periDeg * D2R;
+    return w + DE.meanToTrue(DE.trueToMean(angle - w, e) + dM, e);
+  };
   DE.tiltOf = function (o, kind, key) {
     if (o.incl != null && o.node != null) return { incl: +o.incl, node: +o.node };
     return DE.rollTilt(o.id || key, kind);
@@ -75,8 +133,10 @@
     return out;
   };
 
-  // Position on a tilted circular orbit of radius r. With incl 0 this is (r cos angle, r sin angle, 0).
-  DE.orbitPoint = function (r, angle, inclDeg, nodeDeg, out) {
+  // Position on a tilted orbit with semi-major axis r, at `angle` round the star. With incl 0 and ecc 0 this is
+  // (r cos angle, r sin angle, 0). An eccentric orbit has the star at a focus: r(1-e^2)/(1+e cos(angle-peri)) out.
+  DE.orbitPoint = function (r, angle, inclDeg, nodeDeg, out, ecc, periDeg) {
+    if (ecc > 0) r = (r * (1 - ecc * ecc)) / (1 + ecc * Math.cos(angle - (periDeg || 0) * D2R));
     const i = inclDeg * D2R, O = nodeDeg * D2R, u = angle - O;
     const cu = Math.cos(u), su = Math.sin(u), ci = Math.cos(i), cO = Math.cos(O), sO = Math.sin(O);
     out = out || [0, 0, 0];
@@ -147,7 +207,10 @@
     };
 
     // ---------- Body helpers ----------
-    V.bodyAngle = (b) => b.angle + V.t * V.orbitSpeed(b.ring) * V.speed;
+    // where a body is now: its mean anomaly moves on evenly, so it hurries round periapsis (Kepler)
+    V.bodyAngle = (b, sh) => { sh = sh || DE.eccOf(b, tiltKind(b)); return DE.keplerAdvance(b.angle, sh.ecc, sh.peri, V.t * V.orbitSpeed(b.ring) * V.speed); };
+    // the `angle` to save so a body shows at `now` at the current time (dragging it)
+    V.angleFor = (b, now) => { const sh = DE.eccOf(b, tiltKind(b)); return DE.keplerAdvance(now, sh.ecc, sh.peri, -V.t * V.orbitSpeed(b.ring) * V.speed); };
     V.planetRadius = (b, P, s) => DE.clamp(3.5 + b.size * 6.5, 3, 26) * P.zs * (s || 1);
     V.starPositions = function (sys) {
       const n = sys.stars.length, R1 = V.ringRadius(1);
@@ -162,7 +225,7 @@
     function orbitPath(P, r, tilt) {
       const pts = [], tmp = [0, 0, 0];
       for (let k = 0; k <= ORBIT_STEPS; k++) {
-        DE.orbitPoint(r, (k / ORBIT_STEPS) * TAU, tilt.incl, tilt.node, tmp);
+        DE.orbitPoint(r, (k / ORBIT_STEPS) * TAU, tilt.incl, tilt.node, tmp, tilt.ecc, tilt.peri);
         pts.push(V.project(P, tmp[0], tmp[1], tmp[2]));
       }
       return pts;
@@ -242,11 +305,11 @@
       // orbit lines of non-belt bodies
       for (const b of sys.bodies) {
         if (b.kind === "belt") continue;
-        const tilt = DE.tiltOf(b, tiltKind(b)), path = orbitPath(P, V.ringRadius(b.ring), tilt);
+        const tilt = DE.orbitOf(b, tiltKind(b)), path = orbitPath(P, V.ringRadius(b.ring), tilt);
         const sel = opts.selected === b.id;
         const col = sel ? "rgba(127,212,255,0.75)" : b.kind === "planet" ? "rgba(150,170,230,0.32)" : "rgba(220,200,150,0.25)";
         // the body itself: its own orbit line passes behind it where they meet
-        const bw = DE.orbitPoint(V.ringRadius(b.ring), V.bodyAngle(b), tilt.incl, tilt.node), bq = V.project(P, bw[0], bw[1], bw[2]);
+        const bw = DE.orbitPoint(V.ringRadius(b.ring), V.bodyAngle(b, tilt), tilt.incl, tilt.node, null, tilt.ecc, tilt.peri), bq = V.project(P, bw[0], bw[1], bw[2]);
         const near = (b.kind === "planet" ? V.planetRadius(b, P, bq[3]) : 10 * P.zs) * 2;
         for (let k = 0; k < path.length - 1; k++) {
           const a = path[k], c = path[k + 1];
@@ -278,7 +341,7 @@
       const showDrop = V.dropLines && P.sp < 0.995;
       for (const b of sys.bodies) {
         if (b.kind === "belt") continue;
-        const tilt = DE.tiltOf(b, tiltKind(b)), a = V.bodyAngle(b), wp = DE.orbitPoint(V.ringRadius(b.ring), a, tilt.incl, tilt.node);
+        const tilt = DE.orbitOf(b, tiltKind(b)), a = V.bodyAngle(b, tilt), wp = DE.orbitPoint(V.ringRadius(b.ring), a, tilt.incl, tilt.node, null, tilt.ecc, tilt.peri);
         const q = V.project(P, wp[0], wp[1], wp[2]), [x, y, depth, s] = q;
         b._pos = [x, y];
         const sel = opts.selected === b.id;
@@ -310,11 +373,12 @@
           hitR = pr + 4;
           // moons: tilted orbits round the planet, in screen pixels so they stay readable at any zoom
           const moons = (b.moons || []).map((m, j) => {
-            const mt = DE.tiltOf(m, "moon", b.id + ":m" + j), md = pr + (6 + j * 5) * P.zs * s;
-            const ma = (m.angle || j * 2) + V.t * 0.4 * V.speed * (V.animate ? 1 : 0) / (j + 1);
+            const mt = DE.orbitOf(m, "moon", b.id + ":m" + j), md = pr + (6 + j * 5) * P.zs * s;
+            // round its planet at Kepler's pace, outer moons slower (mean motion ~ a^-1.5 of its slot)
+            const ma = DE.keplerAdvance(m.angle || j * 2, mt.ecc, mt.peri, (V.t * 0.4 * V.speed * (V.animate ? 1 : 0)) / Math.pow(j + 1, 1.5));
             const ring = [];
-            for (let k = 0; k <= 48; k++) { const d = V.projectDir(P, ...DE.orbitPoint(1, (k / 48) * TAU, mt.incl, mt.node)); ring.push([x + d[0] * md, y + d[1] * md, d[2]]); }
-            const d = V.projectDir(P, ...DE.orbitPoint(1, ma, mt.incl, mt.node));
+            for (let k = 0; k <= 48; k++) { const d = V.projectDir(P, ...DE.orbitPoint(1, (k / 48) * TAU, mt.incl, mt.node, null, mt.ecc, mt.peri)); ring.push([x + d[0] * md, y + d[1] * md, d[2]]); }
+            const d = V.projectDir(P, ...DE.orbitPoint(1, ma, mt.incl, mt.node, null, mt.ecc, mt.peri));
             const mr = DE.clamp(1.5 + m.size * 4, 1.5, 4) * P.zs * s;
             m._pos = [x + d[0] * md, y + d[1] * md];
             // a moon in front of its planet is picked before the planet, one behind it after

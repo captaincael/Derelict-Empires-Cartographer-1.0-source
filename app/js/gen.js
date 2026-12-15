@@ -257,7 +257,7 @@
       }
     }
     DE.designate(sys);
-    DE.tiltSystem(sys, "fill"); // orbit tilts come from each body's id, so they don't change the random rolls above
+    DE.tiltSystem(sys, "fill"); DE.eccSystem(sys, "fill"); // orbit tilts and shapes come from each body's id, so they don't change the random rolls above
   };
 
   DE.ringHeat = function (sys, ring) {
