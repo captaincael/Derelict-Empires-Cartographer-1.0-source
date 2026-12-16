@@ -639,6 +639,9 @@
     b += `<div class="row"><label>Surveyed</label><input type="checkbox" data-sysbool="surveyed" ${s.surveyed ? "checked" : ""}><span class="hint" style="margin-left:6px">its planets' hazards are known</span></div>`;
     b += `<div class="row"><label>Animate orbits</label><input type="checkbox" data-vtog="animate" ${V.animate ? "checked" : ""}><label style="width:auto">Heat bands</label><input type="checkbox" data-vtog="showHeat" ${V.showHeat ? "checked" : ""}></div>`;
     b += `<div class="row"><label>EVE spacing</label><input type="checkbox" data-vspacing ${V.spacing === "eve" ? "checked" : ""} title="Each ring 30% further out than the last, as the game spaces orbits"><label style="width:auto">Drop lines</label><input type="checkbox" data-vtog="dropLines" ${V.dropLines ? "checked" : ""}></div>`;
+    b += `<div class="row"><label>Scale</label>${V.MODES.map((m) => `<button data-act="vmode-${m}" class="${V.mode === m ? "on" : ""}" title="${{ map: "Rings evenly or 30% apart, bodies at readable sizes: for editing (M cycles)", log: "The game's real orbits, distances on a log scale (M cycles)", true: "Real distances and sizes, linear: zoom down to a planet and its moons (M cycles)" }[m]}">${{ map: "Map", log: "Log", true: "True" }[m]}</button>`).join("")}</div>`;
+    { const R = DE.realOf(s), outer = R.orbits.length ? R.orbits[R.orbits.length - 1].a : 0;
+      b += `<div class="hint">In the game: ${R.orbits.length} orbit${R.orbits.length === 1 ? "" : "s"}, ${DE.fmtDistance(R.orbits.length ? R.orbits[0].a : 0)} to ${DE.fmtDistance(outer)}; the system ${DE.fmtDistance(R.radius)} across its space${R.fit < 1 ? ` (drawn in to ${Math.round(R.fit * 100)}% to fit it)` : ""}.</div>`; }
     b += `<div class="row"><label>View</label><button data-act="viewtop" title="T">${V.cam.pitch >= 89 ? "Tilted" : "Top-down"}</button><button data-act="viewreset" title="F">Reset view</button></div>`;
     b += `<div class="row"><label>Orbit tilts</label><button data-act="tiltreroll">Re-roll</button><button data-act="tiltflat">Flatten all</button></div>`;
     b += `<div class="row"><label>Orbit shapes</label><button data-act="eccreroll" title="New eccentricities and periapses">Re-roll</button><button data-act="ecccircle" title="Every orbit a circle">Circular</button></div>`;
@@ -666,6 +669,8 @@
       if (st) {
         let e = `<div class="row"><label>Type</label><select data-starfield="type">${DE.STAR_TYPES.map((t) => opt(t.id, t.id + " · " + t.name, st.type)).join("")}</select></div>`;
         e += `<div class="row"><label>Scale</label><input type="range" min="0.2" max="3" step="0.05" value="${st.scale}" data-starnum="scale"><span>${st.scale}</span></div>`;
+        { const r = DE.realOf(s).stars[i];
+          if (r) e += `<div class="hint real">In the game: radius ${fmtSun(r.radius)} · ${r.mass.toPrecision(2)} suns' mass · ${r.lum.toPrecision(2)} suns' light${i > 0 ? ` · ${DE.fmtDistance(Math.hypot(...r.offset))} from ${esc(s.stars[0].designation || "the first star")}` : ""}</div>`; }
         e += `<div class="btns">${s.stars.length > 1 ? `<button class="danger" data-act="delstar">Remove star</button>` : ""}</div>`;
         h += section("body", st.designation || "Star", e);
       }
@@ -685,6 +690,8 @@
     e += `<div class="row"><label>Proper name</label><input type="text" value="${esc(m.proper || "")}" data-mfield="proper" data-mi="${j}" placeholder="(numeral only)"></div>`;
     e += `<div class="row"><label>Type</label><select data-mfield="type" data-mi="${j}">${DE.PLANET_CLASSES.map((c) => `<optgroup label="${c} worlds">${DE.PLANET_TYPES.filter((t) => t.cls === c).map((t) => opt(t.name, t.name, m.type)).join("")}</optgroup>`).join("")}</select></div>`;
     e += `<div class="row"><label>Size (scale)</label><input type="range" min="0.1" max="1" step="0.01" value="${m.size}" data-mnum="size" data-mi="${j}"><span>${m.size}</span></div>`;
+    { const rb = DE.realOf(sys()).bodies[bd.id], r = rb && rb.moons ? rb.moons[j] : null;
+      if (r) e += `<div class="hint real">In the game: ${DE.fmtDistance(r.a)} from its planet · a month of ${DE.fmtPeriod(r.period)} · radius ${fmtEarth(r.radius, r.radiusEarths)}</div>`; }
     e += `<div class="row"><label>Position</label><input type="range" min="0" max="359" step="1" value="${deg}" data-mangle data-mi="${j}" title="Where it sits round its planet"><span>${deg}°</span></div>`;
     e += `<div class="row"><label>Inclination</label><input type="range" min="0" max="90" step="0.5" value="${mt.incl}" data-mtilt="incl" data-mi="${j}"><span>${mt.incl}°</span></div>`;
     e += `<div class="row"><label>Tilt direction</label><input type="range" min="0" max="359" step="1" value="${mt.node}" data-mtilt="node" data-mi="${j}"><span>${mt.node}°</span></div>`;
@@ -721,6 +728,10 @@
       e += `<div class="row"><label>Type</label><input type="text" value="${esc(bd.type)}" data-bfield="type"></div>`;
     }
     e += `<div class="row"><label>Ring</label><input type="number" min="1" max="20" value="${bd.ring}" data-bnum="ring"><span class="n">heat ${DE.ringHeat(s, bd.ring)}</span></div>`;
+    { const r = DE.realOf(s).bodies[bd.id];
+      if (r && r.kind === "planet") e += `<div class="hint real">In the game: orbit ${DE.fmtDistance(r.a)} · a year of ${DE.fmtPeriod(r.period)} · radius ${fmtEarth(r.radius, r.radiusEarths)} · ${r.mass.toPrecision(2)} Earths' mass${r.moons.length ? "<br>Moons: " + r.moons.map((m, j) => `${esc(bd.numeral || "")}-${DE.letter(j)} ${DE.fmtDistance(m.a)} out, a month of ${DE.fmtPeriod(m.period)}`).join(" · ") : ""}</div>`;
+      else if (r && r.kind === "belt") e += `<div class="hint real">In the game: orbit ${DE.fmtDistance(r.a)} · ${DE.fmtDistance(r.width)} wide (${DE.fmtDistance(r.a - r.width / 2)} to ${DE.fmtDistance(r.a + r.width / 2)})</div>`;
+      else if (bd.kind === "cloud" || bd.kind === "structure") e += `<div class="hint real">Not in the game yet: ${bd.kind === "cloud" ? "clouds" : "structures"} aren't spawned.</div>`; }
     { const tl = DE.tiltOf(bd, bd.kind === "belt" ? "belt" : "planet");
       e += `<div class="row"><label>Inclination</label><input type="range" min="0" max="90" step="0.5" value="${tl.incl}" data-btilt="incl"><span>${tl.incl}°</span></div>`;
       e += `<div class="row"><label>Tilt direction</label><input type="range" min="0" max="359" step="1" value="${tl.node}" data-btilt="node" title="Where round the star the orbit rises above the plane"><span>${tl.node}°</span></div>`; }
@@ -898,6 +909,7 @@
       case "selplanet": S.selMoon = null; renderInspector(); redraw(); break;
       case "viewtop": V.topDown(V.cam.pitch < 89); renderInspector(); redraw(); break;
       case "viewreset": V.resetCam(); renderInspector(); redraw(); break;
+      case "vmode-map": case "vmode-log": case "vmode-true": V.mode = a.slice(6); V.resetCam(); renderInspector(); redraw(); break;
       case "tiltreroll": { const s = sys(); if (!s) return; commit(); DE.tiltSystem(s, "reroll"); renderInspector(); redraw(); break; }
       case "tiltflat": { const s = sys(); if (!s) return; commit(); DE.tiltSystem(s, "flat"); renderInspector(); redraw(); break; }
       case "eccreroll": { const s = sys(); if (!s) return; commit(); DE.eccSystem(s, "reroll"); renderInspector(); redraw(); break; }
@@ -1091,6 +1103,9 @@
 
   // ---------- colony setup (a planet's or moon's "colony" block; the game's Galaxy/MapColonies reads it) ----------
   // { capital, level (0: automatic), buildings: [{ building, count }] (empty: automatic) }. No block: all automatic.
+  // radii for the real-scale readouts
+  function fmtEarth(m, earths) { return Math.round(m / 1000).toLocaleString("en-US") + " km (" + earths.toFixed(earths < 1 ? 2 : 1) + " Earth" + (Math.abs(earths - 1) < 0.005 ? "" : "s") + ")"; }
+  function fmtSun(m) { const suns = m / 6.957e8; return (m >= 1e9 ? (m / 1e9).toPrecision(3) + " million km" : Math.round(m / 1000).toLocaleString("en-US") + " km") + " (" + (suns >= 0.01 ? suns.toPrecision(3) : suns.toExponential(1)) + " suns)"; }
   function colonySummary(o) {
     const c = o && o.colony;
     if (!c) return "Automatic setup";
@@ -1593,6 +1608,7 @@
     if ((k === "delete" || k === "backspace")) { if (S.view === "system" && selMoonIdx() >= 0) { const bd = sys().bodies.find((x) => x.id === S.selBody); commit(); bd.moons.splice(selMoonIdx(), 1); S.selMoon = null; DE.designate(sys()); renderInspector(); redraw(); } else if (S.view === "system" && S.selBody && !S.selBody.startsWith("star:")) act("delbody"); else act("delsel"); return; }
     if (S.view === "system" && k === "f") { V.resetCam(); redraw(); renderInspector(); return; }
     if (S.view === "system" && k === "t") { V.topDown(V.cam.pitch < 89); redraw(); renderInspector(); return; }
+    if (S.view === "system" && k === "m") { V.mode = V.MODES[(V.MODES.indexOf(V.mode) + 1) % V.MODES.length]; V.resetCam(); redraw(); renderInspector(); return; }
     if (k === "f") { act("frame"); return; }
     if (k === "p" && e.shiftKey) { S.play ? stopPlay() : startPlay(false); return; }
     if (S.view === "galaxy") { const t = TOOLS.find((x) => x.key.toLowerCase() === k); if (t) setTool(t.id); }
@@ -1876,4 +1892,6 @@
     renderAll();
   }
   boot();
+  // tools/shot.js (screenshots for checking the system view) opens the page as index.html#shot: a way in for it.
+  if (location.hash === "#shot") window.DE_SHOT = { openSystem, V, S, redraw, renderInspector };
 })();

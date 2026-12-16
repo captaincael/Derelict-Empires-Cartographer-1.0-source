@@ -156,9 +156,61 @@
     V.GROWTH = 1.3;
     V.DEFAULT_PITCH = 40;
 
+    // ---------- Scale modes ----------
+    // "map": rings evenly or 30% apart, bodies at readable sizes (for editing; what the map saves).
+    // "log": the game's real orbits (app/js/real.js), distances on a log scale (2 world units a decade) so the inner
+    //        and outer orbits both fit; bodies still at readable sizes.
+    // "true": real distances and sizes, linear (world units are AU), OpenVerse-style: bodies are dots at least, with
+    //        labels; zoom from the whole system down to a planet and its moons.
+    V.mode = "map";
+    V.MODES = ["map", "log", "true"];
+    V.DAYS_PER_SECOND = 8; // real modes: orbits go round at their real periods, this many days a second
+    V.R = null;            // the shown system at real scale (DE.realOf), set by setup
+    V.logMin = 0.05;       // log mode: AU at the star's edge (a little inside the innermost orbit)
+    const realMode = () => V.mode !== "map" && V.R;
+    const AU = () => DE.REAL.AU_M;
+    V.logW = (au) => 1 + 2 * Math.log10(Math.max(au, 1e-12) / V.logMin);
+    // a point at real scale (AU) to the view's world units: log mode squeezes distances from the centre
+    function radial(out) {
+      if (V.mode !== "log") return out;
+      const r = Math.hypot(out[0], out[1], out[2]);
+      if (r > 0) { const k = V.logW(r) / r; out[0] *= k; out[1] *= k; out[2] *= k; }
+      return out;
+    }
+    // ring i's real radius (AU): its first orbit's; past the last ring, 1.3x a ring further out
+    V.ringAU = function (i) {
+      const os = V.R ? V.R.orbits : [];
+      if (!os.length) return 1;
+      const hit = os.find((o) => o.ring === i);
+      if (hit) return hit.a / AU();
+      const last = os[os.length - 1];
+      return i > last.ring ? (last.a / AU()) * Math.pow(1.3, i - last.ring) : os[0].a / AU() / 1.3;
+    };
+    // a body's orbit radius as orbitPt takes it: map mode world units, real modes AU
+    V.orbitR = function (b) {
+      if (!realMode()) return V.ringRadius(b.ring);
+      const x = V.R.bodies[b.id];
+      return x ? x.a / AU() : V.ringAU(b.ring);
+    };
+    // a point on an orbit in view world units (orbitPoint, then log mode's squeeze)
+    function orbitPt(r, angle, tilt, out) {
+      out = DE.orbitPoint(r, angle, tilt.incl, tilt.node, out, tilt.ecc, tilt.peri);
+      return realMode() ? radial(out) : out;
+    }
+    // how long a year is at `au` round the centre star (days), real modes
+    V.periodAt = (au) => 365.25 * Math.sqrt(Math.pow(au, 3) / Math.max(V.R ? V.R.stars[0].mass : 1, 1e-9));
+
     // ---------- Layout (world units) ----------
-    V.ringRadius = (i) => (V.spacing === "even" ? 1 + i : 1.6 * Math.pow(V.GROWTH, i - 1));
+    V.ringRadius = function (i) {
+      if (realMode()) { const a = V.ringAU(i); return V.mode === "log" ? V.logW(a) : a; }
+      return V.spacing === "even" ? 1 + i : 1.6 * Math.pow(V.GROWTH, i - 1);
+    };
     V.ringFromRadius = (r) => {
+      if (realMode()) {
+        let best = 1, bestD = Infinity;
+        for (let i = 1; i <= 30; i++) { const d = Math.abs(Math.log(V.ringRadius(i) / Math.max(r, 1e-9))); if (d < bestD) { bestD = d; best = i; } }
+        return best;
+      }
       const i = V.spacing === "even" ? r - 1 : 1 + Math.log(Math.max(r, 1e-3) / 1.6) / Math.log(V.GROWTH);
       return DE.clamp(Math.round(i), 1, 30);
     };
@@ -166,21 +218,28 @@
     V.ringEdge = (i) => (i <= 0.5 ? V.ringRadius(1) * 0.55 : (V.ringRadius(Math.floor(i)) + V.ringRadius(Math.ceil(i))) / 2);
     // angular speed: further out is slower (Kepler-like)
     V.orbitSpeed = (ring) => (V.animate ? 0.08 * Math.pow(V.ringRadius(ring) / V.ringRadius(1), -1.5) : 0);
+    // a body's mean motion (radians a second of view time): map mode by ring, real modes its real period
+    V.bodySpeed = (b) => (!V.animate ? 0 : realMode() ? (TAU / V.periodAt(V.orbitR(b))) * V.DAYS_PER_SECOND : V.orbitSpeed(b.ring));
 
     V.resetCam = function () { Object.assign(V.cam, { yaw: 0, pitch: V.DEFAULT_PITCH, zoom: 1, px: 0, py: 0 }); };
     V.topDown = function (on) { V.cam.pitch = on ? 90 : V.DEFAULT_PITCH; };
 
     // ---------- Projection ----------
     V.setup = function (sys, w, h) {
+      V.R = DE.realOf(sys);
+      if (V.R.orbits.length) V.logMin = V.R.orbits[0].a / AU() / 1.5;
       const rings = Math.max(sys.rings || 1, ...sys.bodies.map((b) => b.ring), 1);
-      const Rmax = V.ringEdge(rings + 0.5);
+      let Rmax = V.ringEdge(rings + 0.5);
+      if (realMode()) // companion stars far out
+        for (const s of V.R.stars) { const o = radial(s.offset.map((v) => v / AU())); Rmax = Math.max(Rmax, Math.hypot(...o) * 1.15); }
       const fit = (Math.min(w, h) * 0.45) / Rmax, c = V.cam;
       const yaw = c.yaw * D2R, pitch = DE.clamp(c.pitch, 5, 90) * D2R;
       return {
         rings, Rmax, w, h, fit, k: fit * c.zoom, cx: w / 2 + c.px, cy: h / 2 + c.py,
         cyaw: Math.cos(yaw), syaw: Math.sin(yaw), cp: Math.cos(pitch), sp: Math.sin(pitch), f: Rmax * 5,
         // on-screen size of planets, stars' minimum etc.: grows with zoom, but slower than distances do
-        zs: Math.pow(c.zoom, 0.6) * DE.clamp(Math.min(w, h) / 700, 0.6, 1.6),
+        // (true mode: real sizes do the growing; the dots and text stay put)
+        zs: (V.mode === "true" ? 1 : Math.pow(c.zoom, 0.6)) * DE.clamp(Math.min(w, h) / 700, 0.6, 1.6),
       };
     };
     // world point → [screen x, screen y, depth (bigger = nearer the viewer), perspective scale]
@@ -208,11 +267,15 @@
 
     // ---------- Body helpers ----------
     // where a body is now: its mean anomaly moves on evenly, so it hurries round periapsis (Kepler)
-    V.bodyAngle = (b, sh) => { sh = sh || DE.eccOf(b, tiltKind(b)); return DE.keplerAdvance(b.angle, sh.ecc, sh.peri, V.t * V.orbitSpeed(b.ring) * V.speed); };
+    V.bodyAngle = (b, sh) => { sh = sh || DE.eccOf(b, tiltKind(b)); return DE.keplerAdvance(b.angle, sh.ecc, sh.peri, V.t * V.bodySpeed(b) * V.speed); };
     // the `angle` to save so a body shows at `now` at the current time (dragging it)
-    V.angleFor = (b, now) => { const sh = DE.eccOf(b, tiltKind(b)); return DE.keplerAdvance(now, sh.ecc, sh.peri, -V.t * V.orbitSpeed(b.ring) * V.speed); };
-    V.planetRadius = (b, P, s) => DE.clamp(3.5 + b.size * 6.5, 3, 26) * P.zs * (s || 1);
+    V.angleFor = (b, now) => { const sh = DE.eccOf(b, tiltKind(b)); return DE.keplerAdvance(now, sh.ecc, sh.peri, -V.t * V.bodySpeed(b) * V.speed); };
+    V.planetRadius = function (b, P, s) {
+      if (V.mode === "true" && V.R && V.R.bodies[b.id]) return Math.max((V.R.bodies[b.id].radius / AU()) * P.k * (s || 1), 2.5 * P.zs);
+      return DE.clamp(3.5 + b.size * 6.5, 3, 26) * P.zs * (s || 1);
+    };
     V.starPositions = function (sys) {
+      if (realMode()) return sys.stars.map((st, i) => (V.R.stars[i] ? radial(V.R.stars[i].offset.map((v) => v / AU())) : [0, 0, 0]));
       const n = sys.stars.length, R1 = V.ringRadius(1);
       return sys.stars.map((st, i) => {
         if (n < 2) return [0, 0, 0];
@@ -225,7 +288,7 @@
     function orbitPath(P, r, tilt) {
       const pts = [], tmp = [0, 0, 0];
       for (let k = 0; k <= ORBIT_STEPS; k++) {
-        DE.orbitPoint(r, (k / ORBIT_STEPS) * TAU, tilt.incl, tilt.node, tmp, tilt.ecc, tilt.peri);
+        orbitPt(r, (k / ORBIT_STEPS) * TAU, tilt, tmp);
         pts.push(V.project(P, tmp[0], tmp[1], tmp[2]));
       }
       return pts;
@@ -273,7 +336,8 @@
           if (lastLabel && Math.hypot(q[0] - lastLabel[0], q[1] - lastLabel[1]) < 34) continue;
           lastLabel = q;
           ctx.fillStyle = "rgba(160,170,210,0.45)"; ctx.font = "10px Segoe UI, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-          ctx.fillText("R" + i + " · " + DE.ringHeat(sys, i), q[0] + 4, q[1]);
+          const au = V.R && V.R.orbits.some((o) => o.ring === i) ? " · " + DE.fmtDistance(V.ringAU(i) * AU()) : "";
+          ctx.fillText("R" + i + " · " + DE.ringHeat(sys, i) + au, q[0] + 4, q[1]);
         }
       }
 
@@ -281,20 +345,24 @@
       const tmp = [0, 0, 0];
       for (const b of sys.bodies) {
         if (b.kind !== "belt") continue;
-        const tilt = DE.tiltOf(b, "belt"), R = V.ringRadius(b.ring), width = (V.ringEdge(b.ring + 0.5) - V.ringEdge(b.ring - 0.5)) * 0.35 * DE.beltSettings(b).width;
-        const [cr, cg, cb] = DE.beltColour(b.type), spin = V.t * 0.01 * (V.animate ? 1 : 0);
+        // its radius and width: map mode by ring, real modes its real orbit and width (AU)
+        const tilt = DE.tiltOf(b, "belt"), R = V.orbitR(b), rb = realMode() && V.R.bodies[b.id];
+        const width = rb ? rb.width / AU() : (V.ringEdge(b.ring + 0.5) - V.ringEdge(b.ring - 0.5)) * 0.35 * DE.beltSettings(b).width;
+        const widthView = V.mode === "log" && rb ? V.logW(R + width / 2) - V.logW(Math.max(R - width / 2, 1e-9)) : width;
+        const turn = rb ? (TAU / V.periodAt(R)) * V.DAYS_PER_SECOND : 0.01;
+        const [cr, cg, cb] = DE.beltColour(b.type), spin = V.t * turn * (V.animate ? 1 : 0);
         ctx.fillStyle = `rgba(${cr},${cg},${cb},0.6)`;
         for (const [a0, across, h, size] of DE.beltSpecks(b)) {
-          DE.orbitPoint(R + across * width, a0 + spin, tilt.incl, tilt.node, tmp);
-          const q = V.project(P, tmp[0], tmp[1], tmp[2] + h * width * 0.3), sz = 1 + size * 2.4 * Math.min(P.zs, 2);
+          orbitPt(R + across * width, a0 + spin, tilt, tmp);
+          const q = V.project(P, tmp[0], tmp[1], tmp[2] + h * widthView * 0.3), sz = 1 + size * 2.4 * Math.min(P.zs, 2);
           ctx.fillRect(q[0], q[1], sz, sz);
         }
         const path = orbitPath(P, R, tilt);
         if (opts.selected === b.id) {
-          ctx.strokeStyle = "rgba(127,212,255,0.35)"; ctx.lineWidth = Math.max(4, width * P.k * 0.8); strokePts(path); ctx.stroke();
+          ctx.strokeStyle = "rgba(127,212,255,0.35)"; ctx.lineWidth = Math.max(4, widthView * P.k * 0.8); strokePts(path); ctx.stroke();
         }
         V.beltHits.push({ id: b.id, pts: path });
-        const lq = V.project(P, ...DE.orbitPoint(R, 0.5 + b.ring * 0.9, tilt.incl, tilt.node)); // labels spread round the star
+        const lq = V.project(P, ...orbitPt(R, 0.5 + b.ring * 0.9, tilt, null)); // labels spread round the star
         b._pos = [lq[0], lq[1]];
         ctx.fillStyle = "rgba(200,200,220,0.6)"; ctx.font = "10px Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
         ctx.fillText(b.type, lq[0], lq[1] + 6);
@@ -302,14 +370,21 @@
 
       // ----- everything else is depth-sorted: orbit segments, drop lines, stars, bodies
       const items = []; // [depth, draw()]
+      const placed = []; // real modes: labels already drawn (a label on top of another is left out, OpenVerse-style)
+      const roomFor = (x, y, wd, sel) => {
+        if (!realMode() || sel) return true;
+        for (const q of placed) if (Math.abs(q[0] - x) < (q[2] + wd) / 2 + 4 && Math.abs(q[1] - y) < 13) return false;
+        placed.push([x, y, wd]);
+        return true;
+      };
       // orbit lines of non-belt bodies
       for (const b of sys.bodies) {
         if (b.kind === "belt") continue;
-        const tilt = DE.orbitOf(b, tiltKind(b)), path = orbitPath(P, V.ringRadius(b.ring), tilt);
+        const tilt = DE.orbitOf(b, tiltKind(b)), path = orbitPath(P, V.orbitR(b), tilt);
         const sel = opts.selected === b.id;
         const col = sel ? "rgba(127,212,255,0.75)" : b.kind === "planet" ? "rgba(150,170,230,0.32)" : "rgba(220,200,150,0.25)";
         // the body itself: its own orbit line passes behind it where they meet
-        const bw = DE.orbitPoint(V.ringRadius(b.ring), V.bodyAngle(b, tilt), tilt.incl, tilt.node, null, tilt.ecc, tilt.peri), bq = V.project(P, bw[0], bw[1], bw[2]);
+        const bw = orbitPt(V.orbitR(b), V.bodyAngle(b, tilt), tilt, null), bq = V.project(P, bw[0], bw[1], bw[2]);
         const near = (b.kind === "planet" ? V.planetRadius(b, P, bq[3]) : 10 * P.zs) * 2;
         for (let k = 0; k < path.length - 1; k++) {
           const a = path[k], c = path[k + 1];
@@ -323,7 +398,8 @@
       const nS = sys.stars.length, starPos = V.starPositions(sys);
       sys.stars.forEach((s, i) => {
         const T = DE.starType(s.type), q = V.project(P, ...starPos[i]);
-        const sr = DE.clamp(V.ringRadius(1) * 0.22 * (0.45 + s.scale * 0.35) * P.k * q[3], 5 * P.zs, V.ringRadius(1) * 0.55 * P.k);
+        const sr = V.mode === "true" && V.R.stars[i] ? Math.max((V.R.stars[i].radius / AU()) * P.k * q[3], 5 * P.zs)
+          : DE.clamp(V.ringRadius(1) * 0.22 * (0.45 + s.scale * 0.35) * P.k * q[3], 5 * P.zs, V.ringRadius(1) * 0.55 * P.k);
         s._pos = [q[0], q[1], sr];
         items.push([q[2], () => {
           const [sx, sy] = q;
@@ -341,7 +417,7 @@
       const showDrop = V.dropLines && P.sp < 0.995;
       for (const b of sys.bodies) {
         if (b.kind === "belt") continue;
-        const tilt = DE.orbitOf(b, tiltKind(b)), a = V.bodyAngle(b, tilt), wp = DE.orbitPoint(V.ringRadius(b.ring), a, tilt.incl, tilt.node, null, tilt.ecc, tilt.peri);
+        const tilt = DE.orbitOf(b, tiltKind(b)), a = V.bodyAngle(b, tilt), wp = orbitPt(V.orbitR(b), a, tilt, null);
         const q = V.project(P, wp[0], wp[1], wp[2]), [x, y, depth, s] = q;
         b._pos = [x, y];
         const sel = opts.selected === b.id;
@@ -373,13 +449,17 @@
           hitR = pr + 4;
           // moons: tilted orbits round the planet, in screen pixels so they stay readable at any zoom
           const moons = (b.moons || []).map((m, j) => {
-            const mt = DE.orbitOf(m, "moon", b.id + ":m" + j), md = pr + (6 + j * 5) * P.zs * s;
-            // round its planet at Kepler's pace, outer moons slower (mean motion ~ a^-1.5 of its slot)
-            const ma = DE.keplerAdvance(m.angle || j * 2, mt.ecc, mt.peri, (V.t * 0.4 * V.speed * (V.animate ? 1 : 0)) / Math.pow(j + 1, 1.5));
+            // true mode: at its real distance (a few pixels out at least, so it can be told from its planet) and
+            // its real month; else in screen pixels round its planet, outer moons slower
+            const rm = V.mode === "true" && V.R.bodies[b.id] ? V.R.bodies[b.id].moons[j] : null;
+            const mt = DE.orbitOf(m, "moon", b.id + ":m" + j);
+            const md = rm ? Math.max((rm.a / AU()) * P.k * s, pr + (4 + j * 3) * P.zs) : pr + (6 + j * 5) * P.zs * s;
+            const turn = rm ? (TAU / rm.period) * V.DAYS_PER_SECOND : 0.4 / Math.pow(j + 1, 1.5);
+            const ma = DE.keplerAdvance(m.angle || j * 2, mt.ecc, mt.peri, V.t * turn * V.speed * (V.animate ? 1 : 0));
             const ring = [];
             for (let k = 0; k <= 48; k++) { const d = V.projectDir(P, ...DE.orbitPoint(1, (k / 48) * TAU, mt.incl, mt.node, null, mt.ecc, mt.peri)); ring.push([x + d[0] * md, y + d[1] * md, d[2]]); }
             const d = V.projectDir(P, ...DE.orbitPoint(1, ma, mt.incl, mt.node, null, mt.ecc, mt.peri));
-            const mr = DE.clamp(1.5 + m.size * 4, 1.5, 4) * P.zs * s;
+            const mr = rm ? Math.max((rm.radius / AU()) * P.k * s, 1.5 * P.zs) : DE.clamp(1.5 + m.size * 4, 1.5, 4) * P.zs * s;
             m._pos = [x + d[0] * md, y + d[1] * md];
             // a moon in front of its planet is picked before the planet, one behind it after
             V.hits.push({ type: "moon", id: b.id, mi: j, x: m._pos[0], y: m._pos[1], r: Math.max(mr + 3, 6), depth: depth + (d[2] >= 0 ? 1e-3 : -1e-3) });
@@ -407,6 +487,13 @@
                 ctx.fillText((b.numeral || "") + "-" + DE.letter(j) + (mo.m.proper ? " " + mo.m.proper : ""), mo.m._pos[0] + mo.mr + 7, mo.m._pos[1]);
               }
               if (mo.m.owner) { const fc = DE.factionById(p, mo.m.owner); if (fc) { ctx.strokeStyle = fc.color; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(mo.m._pos[0], mo.m._pos[1], mo.mr + 2, 0, TAU); ctx.stroke(); } }
+              if (V.mode === "true" && j !== selMoon) { // dots with labels, where there's room
+                const ml = (b.numeral || "") + "-" + DE.letter(j) + (mo.m.proper ? " " + mo.m.proper : "");
+                ctx.font = "10px Segoe UI, sans-serif";
+                if (roomFor(mo.m._pos[0], mo.m._pos[1] + mo.mr + 8, ctx.measureText(ml).width, false)) {
+                  ctx.fillStyle = "rgba(200,205,235,0.75)"; ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText(ml, mo.m._pos[0], mo.m._pos[1] + mo.mr + 3);
+                }
+              }
             }
           };
           items.push([depth, () => {
@@ -431,23 +518,59 @@
             ctx.font = (b.kind === "planet" ? "600 11px" : "10px") + " Segoe UI, sans-serif";
             ctx.fillStyle = b.kind === "planet" ? "rgba(230,235,255,0.9)" : "rgba(220,200,150,0.8)";
             const label = b.kind === "planet" ? (b.numeral || "") + (b.proper ? " " + b.proper : "") : b.type;
-            ctx.fillText(label, x, y + rad + 2);
+            if (roomFor(x, y + rad + 8, ctx.measureText(label).width, sel)) ctx.fillText(label, x, y + rad + 2);
           }
         }]);
         V.hits.push({ type: "body", id: b.id, x, y, r: hitR, depth });
       }
       items.sort((a, b) => a[0] - b[0]);
       for (const it of items) it[1]();
+      if (V.mode === "true") drawScaleBar(ctx, P, w, h);
+      if (V.mode === "log") drawLogRuler(ctx, P);
 
       // header
       ctx.textAlign = "left"; ctx.textBaseline = "top";
       ctx.font = "700 24px Segoe UI, sans-serif"; ctx.fillStyle = "#eef0ff"; ctx.fillText(sys.name + " System", 22, 18);
       const sec = DE.sectorOf(p, sys), th = sec ? DE.themeById(p, sec.theme) : null, own = DE.factionById(p, opts.owner != null ? opts.owner : sys.owner);
       ctx.font = "13px Segoe UI, sans-serif"; ctx.fillStyle = "rgba(200,205,240,0.75)";
-      ctx.fillText([sys.stars.map((s) => DE.starType(s.type).name).join(" + "), sec ? sec.name + " (" + (sec.kind === "core" ? "Core" : "Oblivion") + ")" : "No sector", th ? th.name : "", own ? "Held by " + own.name : "Unclaimed"].filter(Boolean).join("  ·  "), 22, 50);
+      ctx.fillText([sys.stars.map((s) => DE.starType(s.type).name).join(" + "), sec ? sec.name + " (" + (sec.kind === "core" ? "Core" : "Oblivion") + ")" : "No sector", th ? th.name : "", own ? "Held by " + own.name : "Unclaimed", { map: "", log: "Log scale", true: "True scale" }[V.mode]].filter(Boolean).join("  ·  "), 22, 50);
       if (opts.showCompass !== false) drawCompass(ctx, P, w, h);
       ctx.restore();
     };
+
+    // true mode: a bar a round distance long at the view's centre (km, AU, light-minutes)
+    function drawScaleBar(ctx, P, w, h) {
+      const mPerPx = AU() / P.k, want = 140 * mPerPx;
+      const unit = want >= 0.05 * AU() ? AU() : 1000;
+      const raw = want / unit, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+      const nice = [1, 2, 5, 10].map((k) => k * mag).filter((v) => v <= raw).pop() || mag;
+      const len = (nice * unit) / mPerPx, x0 = 22, y0 = h - 44;
+      ctx.strokeStyle = "rgba(200,210,240,0.8)"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(x0, y0 - 5); ctx.lineTo(x0, y0); ctx.lineTo(x0 + len, y0); ctx.lineTo(x0 + len, y0 - 5); ctx.stroke();
+      const m = nice * unit, lm = m / DE.REAL.LIGHT_MINUTE_M;
+      const text = (unit === 1000 ? Number(nice.toPrecision(3)).toLocaleString("en-US") + " km" : +nice.toPrecision(3) + " AU") +
+        (lm >= 0.01 ? "  ·  " + (lm >= 60 ? (lm / 60).toFixed(lm >= 600 ? 0 : 1) + " light-hours" : lm.toFixed(lm >= 10 ? 0 : 2) + " light-min") : "");
+      ctx.fillStyle = "rgba(210,220,245,0.85)"; ctx.font = "11px Segoe UI, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+      ctx.fillText(text, x0, y0 - 7);
+    }
+    // log mode: a ruler out from the star along the plane, ticked at 1, 2 and 5 of each decade (0.1, 0.2, 0.5, 1 AU...)
+    function drawLogRuler(ctx, P) {
+      const outer = V.R.orbits.length ? V.R.orbits[V.R.orbits.length - 1].a / AU() : 1, dir = 2.35;
+      const ticks = [];
+      for (let k = Math.floor(Math.log10(V.logMin)); k <= Math.ceil(Math.log10(outer * 1.3)); k++)
+        for (const m of [1, 2, 5]) { const v = m * Math.pow(10, k); if (v >= V.logMin && v <= outer * 1.3) ticks.push([v, m === 1]); }
+      if (ticks.length < 2) return;
+      const at = (au) => V.project(P, Math.cos(dir) * V.logW(au), Math.sin(dir) * V.logW(au), 0);
+      const a = at(ticks[0][0]), b = at(ticks[ticks.length - 1][0]);
+      ctx.strokeStyle = "rgba(200,210,240,0.35)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      ctx.font = "10px Segoe UI, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+      for (const [v, decade] of ticks) {
+        const q = at(v);
+        ctx.fillStyle = decade ? "rgba(220,228,250,0.85)" : "rgba(200,210,240,0.55)";
+        ctx.fillRect(q[0] - 1.5, q[1] - 1.5, 3, 3);
+        ctx.fillText(+v.toPrecision(2) + (decade ? " AU" : ""), q[0], q[1] + 4);
+      }
+    }
 
     // little axis gizmo: the plane's orientation and how far the view is tilted
     function drawCompass(ctx, P, w, h) {
@@ -488,7 +611,7 @@
     };
     // zoom about a screen point
     V.zoomAt = function (sx, sy, factor, w, h) {
-      const c = V.cam, z1 = DE.clamp(c.zoom * factor, 0.3, 25), f = z1 / c.zoom;
+      const c = V.cam, z1 = DE.clamp(c.zoom * factor, 0.3, V.mode === "true" ? 1e7 : 25), f = z1 / c.zoom;
       const ax = sx - w / 2, ay = sy - h / 2;
       c.px = ax - (ax - c.px) * f; c.py = ay - (ay - c.py) * f; c.zoom = z1;
     };

@@ -177,7 +177,13 @@ The system is shown in 3D, like EVE Online's in-space view: every orbit is a cir
 - **Orbit tilts**: each planet, belt, cloud and structure has an **Inclination** (degrees out of the plane) and a **Tilt direction** (where round the star the orbit rises above the plane), set in its panel. Each moon has its own **Tilt** in its planet's panel. Most planets are tilted a few degrees, some up to 15°, now and then a steep one; belts stay near the plane; moons tilt more. A body's default tilt comes from its id, so it stays the same until you change it. **Orbit tilts: Re-roll** gives the whole system new tilts; **Flatten all** puts every orbit back in the plane.
 - **Drop lines**: dashed lines from tilted bodies down to the plane (blue above it, orange below), so you can read how high or low a body sits.
 - **EVE spacing**: each ring is 30% further out than the last (the game spaces orbits the same way), so inner planets crowd the star and outer ones are far apart. Untick it for evenly spaced rings.
-- Drag planets, structures and clouds to move them between rings (the ring under the mouse is read on the system plane).
+- **Scale: Map / Log / True** (or **M** to cycle). The game makes each system real size (real orbits in AU, real planet and star sizes), from the same rings and sizes and the same rolls, so these show it as the game will:
+  - **Map**: the rings as above, bodies at readable sizes. For editing. Each ring's label also gives its real distance (R3 · heat · 0.58 AU).
+  - **Log**: the game's real orbits, distances on a log scale so the inner and outer orbits both fit. A ruler out from the star marks 0.1, 0.2, 0.5, 1, 2, 5... AU. Bodies at readable sizes.
+  - **True**: real distances and sizes, linear. Planets are dots with labels (a label that would sit on another is left out), with a scale bar (km, AU, light-minutes). The wheel zooms from the whole system down to a planet and its moons at their real distances. Orbits go round at their real periods.
+  - Nothing new is saved: the map is still rings and sizes. Two bodies on one ring get their own real orbits in the game, one a little further out than the other.
+- **Real-scale readouts**: the system's panel gives its orbits' range and its real size (and how much it was drawn in, if it was too big for its space). A planet's panel gives its real orbit, year, radius and mass, and each moon's distance and month; a belt's its orbit and width; a moon's its distance, month and radius; a star's its radius, mass, light and how far it is from the first star.
+- Drag planets, structures and clouds to move them between rings (the ring under the mouse is read on the system plane, in any scale mode).
 - **Belts**: a belt's **Type** is Asteroid Belt or Ice Field (cold rings start as Ice Fields). **Width**, **Density** (times the game's default belt) and **Clumpiness** (0 even, 1 default, 2 tight clumps) are saved in the map and used by the game, and the preview draws the belt as the game lays out its rocks. Give it a **Name**, or it's called "System Belt (Ring n)" (or "Ice Field"). In the game each belt is selectable, with ore, rare ore and gas deposits rolled for its type.
 - **Moons**: click a moon on the map or in the Bodies list to select it. Its panel has its name, type, size, position round its planet, inclination and tilt direction, colony owner and traits. **Delete** removes the selected moon (not its planet); the button at the bottom goes back to the planet.
 - Tilts are saved in the map (`incl`, `node` on each body and moon) and the UE5 export (`inclination`, `ascendingNode`). The game spawns planets, moons and asteroid belts on the same tilted orbits; bodies saved without a tilt get the same default tilt there as here.
@@ -190,6 +196,14 @@ The system is shown in 3D, like EVE Online's in-space view: every orbit is a cir
 - Moons have their own **Colony owner** (under each moon in the planet's panel; click a moon in the Bodies list to open its planet). A colonised moon gets a ring in its owner's colour on the system view and in the Bodies list. The Explorer lists it under its own owner, and the UE5 export gives each moon an `owner_country_id`.
 - *Re-roll contents* regenerates the system using its sector's theme.
 - Esc returns to the galaxy.
+
+### Real scale and the game (for developers)
+
+`app/js/real.js` is the game's real-scale maths (Derelict Empires: `Galaxy/RealScale.cpp` `realScaleSystem`, fed by `Galaxy/CartographerMap.cpp` `buildMapSystem`), with the game's star and planet type tables. A game test (`Tests/TravelTests.cpp`, "the Cartographer's real scale is the game's") spawns the frozen test map and checks every star, planet, moon and belt against `tools/real-parity.js`'s output for it (`Content/assets/data/Maps/tests/Untitled_Galaxy_test.real.json`). Change either side and rerun it:
+
+    node tools/real-parity.js <game>/Content/assets/data/Maps/tests/Untitled_Galaxy_test.demap <game>/Content/assets/data/Maps/tests/Untitled_Galaxy_test.real.json
+
+`tools/shot.js` takes screenshots of a system in each scale mode, in a user-data folder of its own (your autosave is untouched): `npx electron tools/shot.js <map> <system> <out folder> [zoom ...] [--focus=VI] [--select=VI]`.
 
 ## Timeline (HOI4 "Mapped" style)
 
