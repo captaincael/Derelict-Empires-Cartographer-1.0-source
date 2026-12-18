@@ -210,13 +210,16 @@ function colonyData(projectDir) {
       if (e.isDirectory()) { walk(p); continue; }
       if (!e.name.toLowerCase().endsWith(".hbdata")) continue;
       try {
+        // DE::Building (Category, LaborCost, MonthlyUpkeep); files from before the game owned the type had one type
+        // per category and the building in Building_Data (Labor_Point_Cost, Monthly_Credit_Upkeep).
         const { type, data } = readHbdata(p);
-        if (/BuildingTree|Spaceport/i.test(type)) continue; // the spaceport is always added
+        if (/BuildingTree|Spaceport/i.test(type) || data.Category === "Spaceport") continue; // the spaceport is always added
         const b = data.Building_Data || data;
         if (!b || b.Name == null) continue;
         const rel = path.relative(assets, p).split(path.sep).join("/");
-        buildings.push({ path: rel, name: b.Name, file: path.basename(p, ".hbdata"), tier: b.Tier || 1, labor: Math.max(0, b.Labor_Point_Cost || 0),
-          upkeep: b.Monthly_Credit_Upkeep || 0, category: rel.split("/").slice(-2, -1)[0].replace(/_/g, " ") });
+        buildings.push({ path: rel, name: b.Name, file: path.basename(p, ".hbdata"), tier: b.Tier || 1,
+          labor: Math.max(0, b.LaborCost ?? b.Labor_Point_Cost ?? 0), upkeep: b.MonthlyUpkeep ?? b.Monthly_Credit_Upkeep ?? 0,
+          category: rel.split("/").slice(-2, -1)[0].replace(/_/g, " ") });
       } catch (err) { /* not a building */ }
     }
   };
@@ -226,7 +229,8 @@ function colonyData(projectDir) {
   try {
     const chart = readHbdata(path.join(assets, "data", "Colony_Management", "PAI", "DA_PAI_LevelChart_Default.hbdata")).data;
     let pops = 0;
-    pai = ((chart.Chart || chart).Levels || []).map((l) => { pops += Math.max(0, l.Pops_Points_Gained || 0); return { level: l.Level, pops, description: l.Description || "" }; });
+    // DE::PaiLevelChart {Levels: [{PopsGained}]}; older files: {Chart: {Levels: [{Pops_Points_Gained}]}}.
+    pai = ((chart.Chart || chart).Levels || []).map((l) => { pops += Math.max(0, l.PopsGained ?? l.Pops_Points_Gained ?? 0); return { level: l.Level, pops, description: l.Description || "" }; });
   } catch (err) { /* no chart: levels without pops */ }
   return { dir, buildings, pai };
 }
