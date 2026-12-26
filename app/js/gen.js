@@ -285,6 +285,7 @@
       const mt = rng.pick(DE.PLANET_TYPES.filter((x) => ["Barren", "Frozen", "Cryovolcanic", "Volcanic", "Rocky-Unstable", "Water", "Toxic"].includes(x.name)));
       pl.moons.push({ id: DE.uid("M"), type: mt.name, size: +rng.range(0.15, 0.45).toFixed(2), proper: rng.chance(0.5) ? names.proper() : "", traits: [], angle: rng.range(0, 6.283) });
     }
+    DE.rollDisc(pl, heat); // from the planet's own seed, so the rolls above and after stay the same
     return pl;
   };
 

@@ -133,6 +133,33 @@
     return out;
   };
 
+  // ---------- Planet discs (data) ----------
+  // A planet's ring of rock or ice, saved on it as `disc`: { type, inner, outer, density, clump, incl, node }. inner and
+  // outer are in planet radii from its centre (the game's own discs sit at 1.3-2.3, Galaxy/RealScale.cpp); density and
+  // clump are as a belt's; incl and node tilt the disc from the system plane.
+  DE.DISC_TYPES = ["Rocky", "Icy"];
+  DE.DISC_MIN = 1.1; DE.DISC_MAX = 4; DE.DISC_GAP = 0.1;
+  DE.discOf = function (b) {
+    const d = b.disc;
+    if (!d) return null;
+    const v = (k, dflt) => (d[k] != null && isFinite(+d[k]) ? +d[k] : dflt);
+    const inner = DE.clamp(v("inner", 1.3), DE.DISC_MIN, DE.DISC_MAX - DE.DISC_GAP);
+    return { type: d.type === "Icy" ? "Icy" : "Rocky", inner, outer: DE.clamp(v("outer", 2.3), inner + DE.DISC_GAP, DE.DISC_MAX),
+      density: v("density", 1), clump: v("clump", 1), incl: v("incl", 0), node: v("node", 0) };
+  };
+  // A new disc for a planet, rolled from its seed, so it takes nothing from the galaxy's own random rolls.
+  DE.newDisc = function (b, heat) {
+    const r = DE.RNG(DE.hashStr((b.seed || b.id) + "#disc")), r2 = (x) => Math.round(x * 100) / 100;
+    const inner = r2(r.range(1.25, 1.6));
+    return { type: heat <= 3 ? "Icy" : "Rocky", inner, outer: r2(inner + r.range(0.4, 0.9)), density: r2(r.range(0.7, 1.6)), clump: r2(r.range(0.1, 0.8)),
+      incl: Math.round(r.range(3, 30) * 2) / 2, node: Math.floor(r.range(0, 360)) };
+  };
+  // Which generated planets get one: every Debris Ring, most Shattered worlds, some gas giants.
+  DE.rollDisc = function (b, heat) {
+    const chance = { "Debris Ring": 1, "Shattered": 0.7, "Gas Giant": 0.35 }[b.type] || 0;
+    if (chance && DE.RNG(DE.hashStr((b.seed || b.id) + "#hasdisc"))() < chance) b.disc = DE.newDisc(b, heat);
+  };
+
   // Position on a tilted orbit with semi-major axis r, at `angle` round the star. With incl 0 and ecc 0 this is
   // (r cos angle, r sin angle, 0). An eccentric orbit has the star at a focus: r(1-e^2)/(1+e cos(angle-peri)) out.
   DE.orbitPoint = function (r, angle, inclDeg, nodeDeg, out, ecc, periDeg) {
@@ -429,7 +456,7 @@
             ctx.fillStyle = "rgba(170,190,240,0.45)"; ctx.beginPath(); ctx.ellipse(f[0], f[1], 2.5, 2.5 * P.sp, 0, 0, TAU); ctx.fill();
           }]);
         }
-        let hitR = 10 * P.zs;
+        let hitR = 10 * P.zs, labelR = 0;
         if (b.kind === "cloud") {
           const cr = (V.ringEdge(b.ring + 0.5) - V.ringEdge(b.ring - 0.5)) * 0.45 * P.k * s;
           items.push([depth, () => {
@@ -447,13 +474,39 @@
         } else {
           const T = DE.planetType(b.type), pr = V.planetRadius(b, P, s);
           hitR = pr + 4;
+          // its disc, in planet radii so it grows with the planet: a faint band with specks, the far half behind it
+          const disc = DE.discOf(b);
+          let drawDisc = () => {};
+          if (disc) {
+            const U = V.projectDir(P, ...DE.orbitPoint(1, 0, disc.incl, disc.node)), W = V.projectDir(P, ...DE.orbitPoint(1, Math.PI / 2, disc.incl, disc.node));
+            const at = (an, rr) => [x + (Math.cos(an) * U[0] + Math.sin(an) * W[0]) * rr * pr, y + (Math.cos(an) * U[1] + Math.sin(an) * W[1]) * rr * pr];
+            const nearest = Math.atan2(W[2], U[2]), col = DE.beltColour(disc.type === "Icy" ? "Ice Field" : "Asteroid Belt").join(",");
+            labelR = disc.outer * pr * Math.hypot(U[1], W[1]);
+            const specks = DE.beltSpecks({ id: b.id + "#disc", type: disc.type, width: 1, density: disc.density, clump: disc.clump });
+            const shown = Math.round(specks.length * DE.clamp((disc.outer * pr) / 60, 0.1, 1)), spin = V.t * 0.12 * V.speed * (V.animate ? 1 : 0);
+            drawDisc = (front) => {
+              const mid = nearest + (front ? 0 : Math.PI);
+              ctx.beginPath();
+              for (let k = 0; k <= 32; k++) ctx.lineTo(...at(mid + (k / 32 - 0.5) * Math.PI, disc.outer));
+              for (let k = 32; k >= 0; k--) ctx.lineTo(...at(mid + (k / 32 - 0.5) * Math.PI, disc.inner));
+              ctx.closePath(); ctx.fillStyle = `rgba(${col},${Math.min(0.4, 0.12 + 0.1 * disc.density)})`; ctx.fill();
+              ctx.fillStyle = `rgba(${col},0.75)`;
+              for (let k = 0; k < shown; k++) {
+                const [a0, across, , size] = specks[k], an = a0 + spin;
+                if (Math.cos(an - nearest) >= 0 !== front) continue;
+                const c = at(an, (disc.inner + disc.outer) / 2 + across * (disc.outer - disc.inner)), sz = 0.6 + size * DE.clamp(pr * 0.06, 0.6, 3);
+                ctx.fillRect(c[0] - sz / 2, c[1] - sz / 2, sz, sz);
+              }
+            };
+          }
+          const moonFrom = disc ? pr * disc.outer : pr; // moons at readable distances start outside the disc
           // moons: tilted orbits round the planet, in screen pixels so they stay readable at any zoom
           const moons = (b.moons || []).map((m, j) => {
             // true mode: at its real distance (a few pixels out at least, so it can be told from its planet) and
             // its real month; else in screen pixels round its planet, outer moons slower
             const rm = V.mode === "true" && V.R.bodies[b.id] ? V.R.bodies[b.id].moons[j] : null;
             const mt = DE.orbitOf(m, "moon", b.id + ":m" + j);
-            const md = rm ? Math.max((rm.a / AU()) * P.k * s, pr + (4 + j * 3) * P.zs) : pr + (6 + j * 5) * P.zs * s;
+            const md = rm ? Math.max((rm.a / AU()) * P.k * s, pr + (4 + j * 3) * P.zs) : moonFrom + (6 + j * 5) * P.zs * s;
             const turn = rm ? (TAU / rm.period) * V.DAYS_PER_SECOND : 0.4 / Math.pow(j + 1, 1.5);
             const ma = DE.keplerAdvance(m.angle || j * 2, mt.ecc, mt.peri, V.t * turn * V.speed * (V.animate ? 1 : 0));
             const ring = [];
@@ -497,20 +550,20 @@
             }
           };
           items.push([depth, () => {
-            drawMoonRings(false); drawMoons(false);
+            drawMoonRings(false); drawMoons(false); drawDisc(false);
             // lit from the star: shade the side facing away from it
             const la = Math.atan2(y - sun[1], x - sun[0]);
             const g = ctx.createRadialGradient(x - Math.cos(la) * pr * 0.5, y - Math.sin(la) * pr * 0.5, pr * 0.1, x, y, pr);
             g.addColorStop(0, T.color); g.addColorStop(1, T.c2);
             ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, pr, 0, TAU); ctx.fill();
             if (T.name === "Gas Giant") { ctx.save(); ctx.clip(); ctx.strokeStyle = "rgba(255,240,220,0.18)"; ctx.lineWidth = pr * 0.18; for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.moveTo(x - pr, y + k * pr * 0.35); ctx.lineTo(x + pr, y + k * pr * 0.35); ctx.stroke(); } ctx.restore(); }
-            if (T.name === "Debris Ring" || T.name === "Shattered") { ctx.strokeStyle = "rgba(200,190,170,0.5)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(x, y, pr * 1.8, pr * 0.55, -0.4, 0, TAU); ctx.stroke(); }
+            if (!disc && (T.name === "Debris Ring" || T.name === "Shattered")) { ctx.strokeStyle = "rgba(200,190,170,0.5)"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(x, y, pr * 1.8, pr * 0.55, -0.4, 0, TAU); ctx.stroke(); }
             ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.beginPath(); ctx.arc(x, y, pr, la - Math.PI / 2, la + Math.PI / 2); ctx.closePath(); ctx.fill();
             if (b.owner) { const fc = DE.factionById(p, b.owner); if (fc) { ctx.strokeStyle = fc.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, pr + 3, 0, TAU); ctx.stroke(); } }
-            drawMoonRings(true); drawMoons(true);
+            drawDisc(true); drawMoonRings(true); drawMoons(true);
           }]);
         }
-        const rad = hitR;
+        const rad = hitR, below = Math.max(rad, labelR); // the label goes under the body and its disc
         items.push([depth + 1e-4, () => {
           if (sel) { ctx.strokeStyle = "#7fd4ff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, rad + 3, 0, TAU); ctx.stroke(); }
           if (opts.labels !== false) {
@@ -518,7 +571,7 @@
             ctx.font = (b.kind === "planet" ? "600 11px" : "10px") + " Segoe UI, sans-serif";
             ctx.fillStyle = b.kind === "planet" ? "rgba(230,235,255,0.9)" : "rgba(220,200,150,0.8)";
             const label = b.kind === "planet" ? (b.numeral || "") + (b.proper ? " " + b.proper : "") : b.type;
-            if (roomFor(x, y + rad + 8, ctx.measureText(label).width, sel)) ctx.fillText(label, x, y + rad + 2);
+            if (roomFor(x, y + below + 8, ctx.measureText(label).width, sel)) ctx.fillText(label, x, y + below + 2);
           }
         }]);
         V.hits.push({ type: "body", id: b.id, x, y, r: hitR, depth });

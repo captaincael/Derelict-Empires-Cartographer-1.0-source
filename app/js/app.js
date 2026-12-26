@@ -705,6 +705,26 @@
     e += `<div class="btns"><button data-act="selplanet">← ${esc(bd.designation || "Planet")}</button><button class="danger" data-mdel="${j}">Delete moon</button></div>`;
     return e;
   }
+  function discEditor(bd, s) {
+    const dc = DE.discOf(bd);
+    let e = `<div class="row" style="margin-top:8px"><label>Disc</label><input type="checkbox" data-discon ${dc ? "checked" : ""} title="A ring of rock or ice round this planet"></div>`;
+    if (!dc) return e;
+    const row = (label, k, min, max, step, title) => `<div class="row"><label>${label}</label><input type="range" min="${min}" max="${max}" step="${step}" value="${dc[k]}" data-disc="${k}" title="${title}"><span>${discText(k, dc[k])}</span></div>`;
+    e += `<div class="row"><label>Disc type</label><select data-disctype>${DE.DISC_TYPES.map((t) => opt(t, t, dc.type)).join("")}</select></div>`;
+    e += row("Inner edge", "inner", DE.DISC_MIN, DE.DISC_MAX - DE.DISC_GAP, 0.05, "In planet radii from the planet's centre (1 is its surface)");
+    e += row("Outer edge", "outer", DE.DISC_MIN + DE.DISC_GAP, DE.DISC_MAX, 0.05, "In planet radii from the planet's centre");
+    e += row("Disc density", "density", 0.25, 3, 0.05, "How many rocks, times the default");
+    e += row("Disc clumpiness", "clump", 0, 2, 0.05, "0: even all round · 1: as a belt · 2: tight clumps and empty stretches");
+    e += row("Disc tilt", "incl", 0, 90, 0.5, "Degrees out of the system plane");
+    e += row("Disc direction", "node", 0, 359, 1, "Where round the planet the disc rises above the plane");
+    e += `<div class="hint real" data-discreal>${discReal(bd, s)}</div>`;
+    return e;
+  }
+  const discText = (k, v) => (k === "inner" || k === "outer" ? +v.toFixed(2) + " R" : k === "density" ? "×" + v : k === "clump" ? "" + v : v + "°");
+  function discReal(bd, s) {
+    const r = DE.realOf(s).bodies[bd.id], dc = DE.discOf(bd);
+    return r ? `In the game: ${DE.fmtDistance(r.radius * dc.inner)} to ${DE.fmtDistance(r.radius * dc.outer)} from the planet's centre` : "";
+  }
   function bodyEditor(bd, s) {
     let e = "";
     if (bd.kind === "planet") {
@@ -743,6 +763,7 @@
     if (bd.kind === "planet") {
       const tset = new Set(bd.traits || []);
       e += `<div class="traits">` + Object.entries(DE.TRAITS).map(([g, list]) => `<h4>${g}</h4>` + list.map((t) => `<label><input type="checkbox" data-trait="${esc(t)}" ${tset.has(t) ? "checked" : ""}>${esc(t)}</label>`).join("")).join("") + `</div>`;
+      e += discEditor(bd, s);
       e += `<div class="row" style="margin-top:8px"><label>Moons</label><button data-act="addmoon">+ Moon</button></div>`;
       (bd.moons || []).forEach((m, j) => {
         e += `<div class="row"><span class="n" style="width:24px">${bd.numeral || ""}-${DE.letter(j)}</span><input type="text" value="${esc(m.proper || "")}" placeholder="name" data-mfield="proper" data-mi="${j}" style="width:90px"><select data-mfield="type" data-mi="${j}">${DE.PLANET_TYPES.map((t) => opt(t.name, t.name, m.type)).join("")}</select><button class="icon danger" data-mdel="${j}">×</button></div>`;
@@ -810,6 +831,17 @@
     if (d.secfield === "name") { const s = DE.sectorById(p, S.selSector); commitOncePer("sn"); s.name = t.value; redraw(); return; }
     if (d.starnum) { const st = sys().stars[+S.selBody.split(":")[1]]; commitOncePer("st" + d.starnum); st[d.starnum] = +t.value; t.nextElementSibling.textContent = t.value; redraw(); return; }
     if (d.belt) { const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("bl" + bd.id + d.belt); bd[d.belt] = +t.value; t.nextElementSibling.textContent = (d.belt === "clump" ? "" : "×") + t.value; redraw(); return; }
+    if (d.disc) {
+      const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("ds" + bd.id + d.disc);
+      const dc = DE.discOf(bd); dc[d.disc] = +t.value;
+      // the edges push each other, so the disc always has some width
+      if (d.disc === "inner") dc.outer = +Math.max(dc.outer, dc.inner + DE.DISC_GAP).toFixed(2);
+      if (d.disc === "outer") dc.inner = +Math.min(dc.inner, dc.outer - DE.DISC_GAP).toFixed(2);
+      bd.disc = dc;
+      for (const k of ["inner", "outer", d.disc]) { const el = insp.querySelector(`[data-disc="${k}"]`); if (el !== t) el.value = dc[k]; el.nextElementSibling.textContent = discText(k, dc[k]); }
+      insp.querySelector("[data-discreal]").textContent = discReal(bd, sys());
+      redraw(); return;
+    }
     if (d.btilt) { const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("bt" + bd.id + d.btilt); const tl = DE.tiltOf(bd, bd.kind === "belt" ? "belt" : "planet"); bd.incl = tl.incl; bd.node = tl.node; bd[d.btilt] = +t.value; t.nextElementSibling.textContent = t.value + "°"; redraw(); return; }
     if (d.becc) { const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("be" + bd.id + d.becc); const sh = DE.eccOf(bd, "planet"); bd.ecc = sh.ecc; bd.peri = sh.peri; bd[d.becc] = +t.value; t.nextElementSibling.textContent = t.value + (d.becc === "peri" ? "°" : ""); redraw(); return; }
     if (d.mecc) { const bd = sys().bodies.find((x) => x.id === S.selBody), m = bd.moons[+d.mi]; commitOncePer("me" + bd.id + d.mi + d.mecc); const sh = DE.eccOf(m, "moon", bd.id + ":m" + d.mi); m.ecc = sh.ecc; m.peri = sh.peri; m[d.mecc] = +t.value; t.nextElementSibling.textContent = t.value + (d.mecc === "peri" ? "°" : ""); redraw(); return; }
@@ -836,6 +868,8 @@
     if (d.tlstart != null) { commit(); p.timeline.startDate = t.value === "" ? null : +t.value; renderTimeline(); return; }
     if (d.starfield === "type") { const st = sys().stars[+S.selBody.split(":")[1]]; commit(); st.type = +t.value; if (+S.selBody.split(":")[1] === 0) sys().baseHeat = DE.starType(st.type).heat; renderInspector(); redraw(); changed(); return; }
     if (d.bfield === "type" || d.bfield === "owner") { const bd = sys().bodies.find((x) => x.id === S.selBody); commit(); bd[d.bfield] = t.value; DE.designate(sys()); renderInspector(); redraw(); return; }
+    if (d.discon != null) { const bd = sys().bodies.find((x) => x.id === S.selBody); commit(); if (t.checked) bd.disc = DE.newDisc(bd, DE.ringHeat(sys(), bd.ring)); else delete bd.disc; renderInspector(); redraw(); return; }
+    if (d.disctype != null) { const bd = sys().bodies.find((x) => x.id === S.selBody); commit(); bd.disc = Object.assign(DE.discOf(bd), { type: t.value }); redraw(); return; }
     if (d.bbool) { const bd = sys().bodies.find((x) => x.id === S.selBody); commit(); bd[d.bbool] = t.checked; redraw(); return; }
     if (d.bnum === "ring") { const bd = sys().bodies.find((x) => x.id === S.selBody); commit(); bd.ring = DE.clamp(+t.value, 1, 20); if (bd.ring > (sys().rings || 0)) sys().rings = bd.ring; DE.designate(sys()); renderInspector(); redraw(); return; }
     if (d.mtrait) { const bd = sys().bodies.find((x) => x.id === S.selBody), m = bd.moons[+d.mi]; commit(); const set = new Set(m.traits || []); t.checked ? set.add(d.mtrait) : set.delete(d.mtrait); m.traits = [...set]; return; }
@@ -1069,6 +1103,7 @@
             if (b.kind === "planet") Object.assign(base, {
               planetData: { planet_Display_Name: b.designation, planet_Name: b.proper || b.designation, gUId: gUId("PLANET", b.designation, next("P" + b.designation)), seed: b.seed || 0, type: b.type, planetClass: DE.planetType(b.type).cls, scale: b.size, environmental_Conditions: b.traits || [], planet_Amount_Of_Traits: (b.traits || []).length, resource_Deposits: [], mesh: "None", material: "None" },
               colony: b.colony || null,
+              disc: ((dc) => dc && { type: dc.type, innerRadius: dc.inner, outerRadius: dc.outer, density: dc.density, clump: dc.clump, inclination: dc.incl, ascendingNode: dc.node })(DE.discOf(b)),
               moons: (b.moons || []).map((m, j) => ({ inclination: DE.tiltOf(m, "moon", b.id + ":m" + j).incl, ascendingNode: DE.tiltOf(m, "moon", b.id + ":m" + j).node, eccentricity: DE.eccOf(m, "moon", b.id + ":m" + j).ecc, periapsis: DE.eccOf(m, "moon", b.id + ":m" + j).peri, angle: +(m.angle || 0).toFixed(3), colony: m.colony || null, owner_country_id: fIdx.has(m.owner) ? fIdx.get(m.owner) : -1, planet_Display_Name: m.designation, planet_Name: m.proper || m.designation, gUId: gUId("MOON", m.designation, next("M" + m.designation)), type: m.type, scale: m.size, environmental_Conditions: m.traits || [] })) });
             if (b.kind === "structure") base.derelict = !!b.derelict;
             if (b.kind === "belt") Object.assign(base, DE.beltSettings(b));
