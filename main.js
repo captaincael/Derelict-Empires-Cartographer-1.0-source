@@ -42,6 +42,15 @@ ipcMain.handle("openFile", async (_e, o) => {
   const p = r.filePaths[0];
   return { path: p, name: path.basename(p), text: fs.readFileSync(p, "utf8") };
 });
+// Autosave: a file in the app's data folder (localStorage holds only about 5 MB, too little for a big map).
+// Written beside the old one and then swapped in, so a crash part-way leaves the last good autosave.
+const autosaveFile = () => path.join(app.getPath("userData"), "autosave.demap");
+ipcMain.handle("autosaveWrite", async (_e, text) => {
+  const f = autosaveFile(), tmp = f + "." + process.pid + ".tmp";
+  try { await fs.promises.writeFile(tmp, text, "utf8"); await fs.promises.rename(tmp, f); return { ok: true }; }
+  catch (err) { fs.promises.unlink(tmp).catch(() => {}); return { error: err.message }; }
+});
+ipcMain.on("autosaveRead", (e) => { try { e.returnValue = fs.readFileSync(autosaveFile(), "utf8"); } catch (err) { e.returnValue = null; } }); // null: none yet
 // Export to Hyperborea (hyperborea.js)
 ipcMain.handle("hbGuess", () => hb.guessProject(__dirname));
 ipcMain.handle("hbPick", async () => {

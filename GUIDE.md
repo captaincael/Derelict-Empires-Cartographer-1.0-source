@@ -251,5 +251,5 @@ The editor reloads a level that changes on disk. The galaxy is built from the ma
 ## Files & safety
 
 - Ctrl+S saves and Ctrl+Shift+S saves as. Undo / redo is Ctrl+Z / Ctrl+Y (40 steps).
-- The app autosaves every 15 s internally. *File → Recover autosave* restores the last session, and the app reopens your last session on launch.
+- The app autosaves every 15 s after a change, whatever the map's size, to `autosave.demap` in its data folder (`%APPDATA%\Derelict Empires Cartographer`). It tells you if that fails. *File → Recover autosave* restores the last session, and the app reopens your last session on launch.
 - To change the tool itself: the source is in `source/`. Run `npm install` and then `npm start`. `npm run build-win` repackages the .exe.

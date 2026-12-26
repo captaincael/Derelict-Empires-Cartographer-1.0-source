@@ -915,7 +915,7 @@
       case "open": return openFile();
       case "save": return saveFile(false);
       case "saveas": return saveFile(true);
-      case "recover": try { const t = localStorage.getItem("de_autosave"); if (!t) return toast("No autosave found"); if (!(await confirmDiscard())) return; H.clear(); setProject(DE.deserialize(t)); toast("Autosave restored"); } catch (err) { ask("Could not restore: " + err.message, { alert: true }); } break;
+      case "recover": try { const m = DE.io.readAutosave(); if (!m) return toast("No autosave found"); if (!(await confirmDiscard())) return; H.clear(); setProject(m); toast("Autosave restored"); } catch (err) { ask("Could not restore: " + err.message, { alert: true }); } break;
       case "generate": return genDialog();
       case "regen": {
         if (!p.sectors.length) return toast("Generate a galaxy first");
@@ -1059,7 +1059,19 @@
     S.dirty = false; updateTitle(); if (window.native && window.native.setDirty) window.native.setDirty(false);
     toast("Saved " + (typeof path === "string" ? path.split(/[\\/]/).pop() : ""));
   }
-  setInterval(() => { if (!S.autosaveDirty || !S.p) return; S.autosaveDirty = false; try { localStorage.setItem("de_autosave", DE.serialize(S.p)); } catch (e) { /* storage unavailable or full */ } }, 15000);
+  let autosaving = false, autosaveFailed = false;
+  async function autosave() {
+    if (!S.autosaveDirty || !S.p || autosaving) return;
+    autosaving = true; S.autosaveDirty = false;
+    try { await DE.io.autosave(DE.serialize(S.p)); autosaveFailed = false; }
+    catch (e) {
+      S.autosaveDirty = true; // tried again next time
+      if (!autosaveFailed) toast(`Autosave failed (${e.message}). Save with Ctrl+S.`, 8000);
+      autosaveFailed = true;
+    }
+    autosaving = false;
+  }
+  setInterval(autosave, 15000);
 
   // ---------- exports ----------
   function canvasToBlob(c) { return new Promise((res) => c.toBlob(res, "image/png")); }
@@ -1902,7 +1914,7 @@
   function boot() {
     resize();
     let restored = false;
-    try { const t = localStorage.getItem("de_autosave"); if (t) { setProject(DE.deserialize(t)); restored = true; toast("Restored your last session (autosave)"); } } catch (e) { /* ignore */ }
+    try { const m = DE.io.readAutosave(); if (m) { setProject(m); restored = true; toast("Restored your last session (autosave)"); } } catch (e) { toast("The autosave couldn't be read: " + e.message, 8000); }
     if (!restored) {
       const p = DE.newProject({ name: "The Derelict Reach", seed: 1337 });
       const o = Object.assign({}, DE.DEFAULT_GEN, { seed: 1337 });

@@ -37,6 +37,22 @@
         inp.click();
       });
     },
+    // Autosave: a file in the app; localStorage in a browser, and for one left by an older version.
+    async autosave(text) {
+      if (N && N.autosaveWrite) {
+        const r = await N.autosaveWrite(text); if (r.error) throw new Error(r.error);
+        localStorage.removeItem("de_autosave"); // the older version's: out of date now
+      } else localStorage.setItem("de_autosave", text);
+    },
+    // The autosaved map, or null when there's none. Throws when there is one but it can't be read.
+    readAutosave() {
+      let bad = null;
+      for (const get of [() => (N && N.autosaveRead ? N.autosaveRead() : null), () => localStorage.getItem("de_autosave")]) {
+        try { const t = get(); if (t) return DE.deserialize(t); } catch (e) { bad = bad || e; }
+      }
+      if (bad) throw bad;
+      return null;
+    },
     loadImage(url) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = url; }); },
     setTitle(t) { document.title = t; if (N && N.setTitle) N.setTitle(t); },
   };
