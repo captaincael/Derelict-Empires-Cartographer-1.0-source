@@ -30,6 +30,15 @@
         inp.click();
       });
     },
+    // Several text files at once: [{ name, text }]
+    async openTexts(accept) {
+      return new Promise((res) => {
+        const inp = document.getElementById("fileInput"); inp.accept = accept || ""; inp.value = ""; inp.multiple = true;
+        inp.oncancel = () => { inp.multiple = false; res([]); };
+        inp.onchange = () => { const fs = Array.from(inp.files); inp.multiple = false; Promise.all(fs.map(async (f) => ({ name: f.name, text: await f.text() }))).then(res); };
+        inp.click();
+      });
+    },
     async openDataURL(accept) {
       return new Promise((res) => {
         const inp = document.getElementById("fileInput"); inp.accept = accept || "image/*"; inp.value = "";

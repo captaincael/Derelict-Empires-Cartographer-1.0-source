@@ -199,10 +199,12 @@
     const c0 = GW / 2, c1 = GH / 2;
     seeds.sort((a, b) => Math.hypot(a.x - c0, a.y - c1) - Math.hypot(b.x - c0, b.y - c1));
     const oblThemes = p.themes.filter((t) => t.id !== "core");
+    const book = DE.NameBook(p, "sectors", o.seed + 505); // the map's sector name files, if any
     seeds.forEach((s, k) => {
       const isCore = !keepCore && k < o.coreSectors;
       const theme = isCore ? "core" : rng.pick(oblThemes).id;
       p.sectors.push({ id: nextId + k, name: names.sector(), kind: isCore ? "core" : "oblivion", theme, seed: [s.x, s.y], locked: false, layer: DE.roleLayer(p, isCore ? "core" : "oblivion").id });
+      if (book) book.sector(p.sectors[p.sectors.length - 1]);
     });
     // Assign free cells to nearest (warped) seed => organic borders
     for (const i of free) {
@@ -272,7 +274,9 @@
     if (!pool.length) pool = DE.PLANET_TYPES.filter((t) => t.cls === "Dead");
     const t = rng.weighted(pool, (x) => (x.cls === "Virgin" ? 0.45 : 1) * (x.name === "Gas Giant" && heat < 4 ? 3 : 1));
     const size = +rng.range(t.size[0], t.size[1]).toFixed(2);
-    const pl = { id: DE.uid("P"), kind: "planet", ring, angle: rng.range(0, 6.283), type: t.name, size, traits: [], moons: [], proper: rng.chance(0.65) ? names.proper() : "", seed: rng.seed32(), notes: "" };
+    let roll; // the built-in name is always rolled, so a seed makes the same galaxy with or without name files
+    const pl = { id: DE.uid("P"), kind: "planet", ring, angle: rng.range(0, 6.283), type: t.name, size, traits: [], moons: [], proper: (roll = rng()) < 0.65 ? names.proper() : "", seed: rng.seed32(), notes: "" };
+    if (names.book) names.book.planet(pl, roll, names.key);
     // Traits
     if (heat >= 8.5) pl.traits.push(rng.chance(0.5) ? "Extremely Hot" : "Hot"); else if (heat <= 1.5) pl.traits.push(rng.chance(0.5) ? "Extreme Cold" : "Cold");
     if (t.cls === "Virgin" && rng.chance(0.6)) pl.traits.push(rng.pick(DE.TRAITS.Positive));
@@ -304,6 +308,7 @@
     const sec = DE.sectorById(p, DE.sectorIdAt(p, x, y));
     const theme = DE.themeById(p, sec ? sec.theme : "frontier");
     const sys = { id: DE.uid("SYS"), name: names.system(), x, y, owner: "", capital: false, notes: "", seed: rng.seed32(), stars: [], bodies: [] };
+    if (!names.book) DE.useNameLists(names, p, sec ? sec.id : 0);
     DE.genSystemContents(sys, theme, rng, names);
     return sys;
   };
@@ -311,7 +316,7 @@
   DE.genSystems = function (p, o, onlySectorIds) {
     const G = p.gw, cs = p.cell;
     const rng = DE.RNG(o.seed + 303);
-    const names = DE.NameGen(rng, new Set(p.systems.map((s) => s.name)));
+    const names = DE.useNameLists(DE.NameGen(rng, new Set(p.systems.map((s) => s.name))), p, 0, o.seed + 404);
     const added = [];
     for (let i = 0; i < p.gw * p.gh; i++) {
       const sid = p.cells[i]; if (sid < 0) continue;
@@ -323,6 +328,7 @@
       if (!rng.chance(prob)) continue; // void cell
       const x = ((i % G) + 0.5 + rng.range(-0.33, 0.33)) * cs, y = (((i / G) | 0) + 0.5 + rng.range(-0.33, 0.33)) * cs;
       const sys = { id: DE.uid("SYS"), name: names.system(), x, y, owner: "", capital: false, notes: "", seed: rng.seed32(), stars: [], bodies: [], layer: sec.layer || DE.roleLayer(p, "oblivion").id };
+      names.key = sid;
       DE.genSystemContents(sys, theme, rng, names);
       p.systems.push(sys); added.push(sys);
     }

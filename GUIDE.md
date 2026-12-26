@@ -138,6 +138,18 @@ The Core is the centre of the setting, so both **Regenerate Oblivion** (Ctrl+R) 
 5. **Generate → New procedural galaxy** with **Keep hand-made Core** checked builds the Oblivion around your Core in the chosen shape. Ctrl+R re-rolls only the Oblivion. Factions you assigned by hand keep their systems.
 6. The UE5 export marks these systems `handcrafted: true` and includes `loreNote`.
 
+## Name lists (CSV)
+
+The **Name lists** panel (above *Map*) takes your own CSV files of planet and sector names. Several can be picked at once.
+
+- A file needs a **Name** column, or names in its first column. A **Weight** of 0 leaves a name out; other weights are ignored.
+- Untick a file to stop using it, × removes it. Adding a file with the same name again replaces it.
+- **Files**: *One file per sector* gives each sector's planets one file (sectors take turns through the files); *Mixed everywhere* picks a file for each planet. Sector name files always take turns.
+- **Planets named**: the share of planets with a proper name; the rest have only their numeral.
+- New galaxies, regenerated Oblivion, and new systems, planets and sectors use the ticked files. **Rename planets** and **Rename sectors** apply them to the map you have, keeping the Core, locked systems and layers, and names you typed yourself.
+- No name from the files is given out twice on a map. Files are read in order from a random row, wrapping round. When every file runs out, new planets get built-in names and renamed ones only their numeral.
+- System and moon names stay built-in. The files are saved in the map (not in the Hyperborea export), and a seed makes the same galaxy with or without them.
+
 ## Map bounds
 
 The map has a visible border with gold corners, its size in chunks, and the area outside it dimmed. Width and height can differ.

@@ -608,6 +608,8 @@
     thb += `<div class="btns"><button data-act="addtheme">+ Theme</button></div>`;
     h += section("themes", "Constellation themes", thb);
 
+    h += nameListsSection();
+
     // ---- map
     let mb = `<div class="row"><label>Map name</label><input type="text" value="${esc(p.name)}" data-pfield="name"></div>`;
     mb += `<div class="row"><label>Date prefix</label><input type="text" value="${esc(p.calendar.prefix || "")}" data-cal="prefix"><label style="width:auto">suffix</label><input type="text" style="width:50px" value="${esc(p.calendar.suffix || "")}" data-cal="suffix"></div>`;
@@ -617,6 +619,53 @@
     mb += `<div class="hint">Seed ${p.seed} · ${p.gw}×${p.gh} chunks · ${p.systems.length} systems · ${p.lanes.length} lanes · ${p.sectors.length} sectors · ${p.timeline.keyframes.length} keyframes</div>`;
     h += section("map", "Map", mb);
     return h;
+  }
+  // ---- name lists: CSV files of planet and sector names
+  function nameListsSection() {
+    const p = S.p, N = DE.nameLists(p), num = (n) => n.toLocaleString("en-US");
+    // Without the start the files' names share, or long ones all look alike in the narrow panel.
+    const short = (kind, file) => {
+      const all = N[kind].map((L) => L.file); let n = 0;
+      if (all.length > 1) while (all.every((x) => n < x.length && x[n] === all[0][n])) n++;
+      while (n && !/[\s_\-.]/.test(file[n - 1])) n--;
+      return file.slice(n) || file;
+    };
+    const files = (kind) => `<div class="list">` + (N[kind].length ? N[kind].map((L) => `<div class="item" style="cursor:default" title="${esc(L.file)}"><input type="checkbox" data-nlon="${esc(L.id)}" data-kind="${kind}" ${L.on ? "checked" : ""} title="Use this file"><span class="grow">${esc(short(kind, L.file))}</span><span class="n">${num(L.count)}</span><button class="icon danger" data-nldel="${esc(L.id)}" data-kind="${kind}" title="Remove this file from the map">×</button></div>`).join("") : `<div class="hint">No files: built-in names are used.</div>`) + `</div>`;
+    let planets = 0; for (const s of p.systems) for (const b of s.bodies) if (b.kind === "planet") planets++;
+    const cp = DE.nameCapacity(p, "planets"), cs = DE.nameCapacity(p, "sectors"), need = Math.ceil(planets * N.share);
+    let b = `<h4 class="nlh">Planets</h4>` + files("planets");
+    b += `<div class="btns"><button data-act="nladdp">+ Planet name CSVs…</button><button data-act="nlrenp" ${cp ? "" : "disabled"} title="Give this map's planets names from the files">Rename planets</button></div>`;
+    if (N.planets.length) {
+      b += `<div class="row"><label>Files</label><select data-nlmix>${opt("sector", "One file per sector", N.mix)}${opt("mixed", "Mixed everywhere", N.mix)}</select></div>`;
+      b += `<div class="row"><label>Planets named</label><input type="range" min="0" max="1" step="0.05" value="${N.share}" data-nlshare><span>${Math.round(N.share * 100)}%</span></div>`;
+      b += `<div class="hint ${cp && need > cp ? "warn" : ""}">${num(cp)} different names for ${num(need)} of ${num(planets)} planets.${cp && need > cp ? " Not enough: add a file or name fewer." : ""}</div>`;
+    }
+    b += `<h4 class="nlh">Sectors</h4>` + files("sectors");
+    b += `<div class="btns"><button data-act="nladds">+ Sector name CSVs…</button><button data-act="nlrens" ${cs ? "" : "disabled"} title="Give this map's sectors names from the files">Rename sectors</button></div>`;
+    b += `<div class="hint">A file needs a <b>Name</b> column (or names in the first column). New galaxies, systems and sectors use the files that are ticked. The files are saved in the map.</div>`;
+    return section("names", "Name lists", b);
+  }
+  // Changes p.nameLists through a copy: maps made from this one share it.
+  function editNameLists(fn) { const N = DE.nameLists(S.p); N.planets = N.planets.map((L) => Object.assign({}, L)); N.sectors = N.sectors.map((L) => Object.assign({}, L)); fn(N); S.p.nameLists = N; }
+  async function addNameFiles(kind) {
+    const files = await DE.io.openTexts(".csv,.txt"); if (!files.length) return;
+    const lists = [], empty = [];
+    for (const f of files) { const names = DE.parseNameCSV(f.text); names.length ? lists.push(DE.makeNameList(f.name, names)) : empty.push(f.name); }
+    if (lists.length) {
+      commit();
+      editNameLists((N) => { for (const L of lists) { const i = N[kind].findIndex((x) => x.file.toLowerCase() === L.file.toLowerCase()); if (i >= 0) N[kind][i] = L; else N[kind].push(L); } }); // the same file again: its new version
+      renderInspector();
+    }
+    const n = lists.reduce((t, L) => t + L.count, 0);
+    toast((lists.length ? `${n.toLocaleString("en-US")} ${kind === "planets" ? "planet" : "sector"} names from ${lists.length} file${lists.length > 1 ? "s" : ""}` : "") + (empty.length ? `${lists.length ? " · " : ""}No names in ${empty.join(", ")}` : ""), 3500);
+  }
+  async function renameFromLists(kind) {
+    const p = S.p, planets = kind === "planets", list = planets ? DE.renameablePlanets(p) : DE.renameableSectors(p), what = planets ? "planet" : "sector";
+    if (!list.length) return toast(`No ${what}s to rename: Core, locked and hand-typed names are kept`, 3500);
+    if (!(await ask(`Rename ${list.length.toLocaleString("en-US")} ${what}${list.length > 1 ? "s" : ""} from the name files?\n\nThe Core, ${planets ? "locked systems" : "locked layers"} and names you typed yourself are kept. Undo is available.`, { ok: "Rename" }))) return;
+    commit(); const r = planets ? DE.renamePlanets(p, Math.floor(Math.random() * 1e9)) : DE.renameSectors(p, Math.floor(Math.random() * 1e9));
+    if (planets) redraw(); else changed("all");
+    renderInspector(); toast(`${r.done.toLocaleString("en-US")} ${what}s renamed` + (r.short ? ` · the files ran out, ${r.short.toLocaleString("en-US")} ${planets ? "have only a numeral" : "have built-in names"}` : ""), 4000);
   }
   function sectorEditor(s) {
     const p = S.p, n = p.systems.filter((x) => DE.sectorIdAt(p, x.x, x.y) === s.id).length;
@@ -795,6 +844,7 @@
     const sm = t.closest("[data-selmoon]"); if (sm) { const [id, j] = sm.dataset.selmoon.split("|"); S.selBody = id; S.selMoon = { body: id, mi: +j }; renderInspector(); redraw(); return; }
     const sb = t.closest("[data-selbody]"); if (sb) { S.selBody = sb.dataset.selbody; S.selMoon = null; renderInspector(); redraw(); return; }
     if (t.dataset.fdel != null) { const i = +t.dataset.fdel, f = S.p.factions[i]; if (!(await ask(`Remove faction "${f.name}"? Its systems become unclaimed.`, { ok: "Remove", danger: true }))) return; commit(); S.p.factions.splice(i, 1); S.p.systems.forEach((s) => { if (s.owner === f.id) s.owner = ""; }); S.p.timeline.keyframes.forEach((k) => { for (const id in k.changes || {}) if (k.changes[id] === f.id) k.changes[id] = ""; }); changed("owners"); renderInspector(); return; }
+    if (t.dataset.nldel) { commit(); editNameLists((N) => { N[t.dataset.kind] = N[t.dataset.kind].filter((L) => L.id !== t.dataset.nldel); }); renderInspector(); return; }
     if (t.dataset.add) { addBody(t.dataset.add); return; }
     if (t.dataset.colonyedit != null) { const bd = sys().bodies.find((x) => x.id === S.selBody); if (!bd) return; const o = t.dataset.colonyedit === "body" ? bd : bd.moons[+t.dataset.colonyedit]; if (o) colonyDialog(o, o.designation || bd.designation || ""); return; }
     if (t.dataset.mdel != null) { const bd = sys().bodies.find((x) => x.id === S.selBody); commit(); bd.moons.splice(+t.dataset.mdel, 1); S.selMoon = null; DE.designate(sys()); renderInspector(); redraw(); return; }
@@ -825,10 +875,11 @@
     if (d.lopacity != null) { const L = activeLayer(); commitOncePer("lo" + L.id); L.opacity = +t.value; t.nextElementSibling.textContent = Math.round(t.value * 100) + "%"; redraw(); return; }
     if (d.lfield === "name") { const L = activeLayer(); commitOncePer("ln" + L.id); L.name = t.value; return; }
     if (d.pfield) { commitOncePer("pf"); p[d.pfield] = t.value; updateTitle(); return; }
+    if (d.nlshare != null) { commitOncePer("nls"); editNameLists((N) => { N.share = +t.value; }); t.nextElementSibling.textContent = Math.round(t.value * 100) + "%"; return; }
     if (d.cal) { commitOncePer("cal" + d.cal); p.calendar[d.cal] = t.value; renderTimeline(); return; }
     if (d.tlstartlabel != null) { commitOncePer("tsl"); p.timeline.startLabel = t.value; return; }
 
-    if (d.secfield === "name") { const s = DE.sectorById(p, S.selSector); commitOncePer("sn"); s.name = t.value; redraw(); return; }
+    if (d.secfield === "name") { const s = DE.sectorById(p, S.selSector); commitOncePer("sn"); s.name = t.value; delete s.listed; redraw(); return; }
     if (d.starnum) { const st = sys().stars[+S.selBody.split(":")[1]]; commitOncePer("st" + d.starnum); st[d.starnum] = +t.value; t.nextElementSibling.textContent = t.value; redraw(); return; }
     if (d.belt) { const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("bl" + bd.id + d.belt); bd[d.belt] = +t.value; t.nextElementSibling.textContent = (d.belt === "clump" ? "" : "×") + t.value; redraw(); return; }
     if (d.disc) {
@@ -849,7 +900,7 @@
     if (d.mangle != null) { const bd = sys().bodies.find((x) => x.id === S.selBody), m = bd.moons[+d.mi]; commitOncePer("ma" + bd.id + d.mi); m.angle = (+t.value * Math.PI) / 180; t.nextElementSibling.textContent = t.value + "°"; redraw(); return; }
     if (d.mtilt) { const bd = sys().bodies.find((x) => x.id === S.selBody), m = bd.moons[+d.mi]; commitOncePer("mt" + bd.id + d.mi); const tl = DE.tiltOf(m, "moon", bd.id + ":m" + d.mi); m.incl = tl.incl; m.node = tl.node; m[d.mtilt] = +t.value; t.nextElementSibling.textContent = t.value + "°"; redraw(); return; }
     if (d.bnum === "size") { const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("bs" + bd.id); bd.size = +t.value; t.nextElementSibling.textContent = t.value; redraw(); return; }
-    if (d.bfield === "proper" || d.bfield === "notes" || d.bfield === "lore" || (d.bfield === "type" && t.tagName === "INPUT")) { const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("bf" + bd.id + d.bfield); bd[d.bfield] = t.value; DE.designate(sys()); redraw(); return; }
+    if (d.bfield === "proper" || d.bfield === "notes" || d.bfield === "lore" || (d.bfield === "type" && t.tagName === "INPUT")) { const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("bf" + bd.id + d.bfield); bd[d.bfield] = t.value; if (d.bfield === "proper") delete bd.listed; DE.designate(sys()); redraw(); return; }
     if (d.mfield === "proper") { const bd = sys().bodies.find((x) => x.id === S.selBody); commitOncePer("mf" + bd.id + d.mi); bd.moons[+d.mi].proper = t.value; DE.designate(sys()); return; }
   });
   insp.addEventListener("change", (e) => {
@@ -858,6 +909,9 @@
     if (d.multiowner != null) { if (t.value === "__") return; commit(); for (const id of S.selected) setOwner(DE.systemById(p, id), t.value); bumpOwners(); redraw(); renderInspector(); return; }
     if (d.sysbool) { const s = S.view === "system" ? sys() : DE.systemById(p, [...S.selected][0]); commit(); s[d.sysbool] = t.checked; redraw(); return; }
     if (d.sysnum) { const s = sys(); commit(); s[d.sysnum] = +t.value; redraw(); renderInspector(); return; }
+    if (d.nlon) { commit(); editNameLists((N) => { N[d.kind].find((L) => L.id === d.nlon).on = t.checked; }); renderInspector(); return; }
+    if (d.nlmix != null) { commit(); editNameLists((N) => { N.mix = t.value; }); return; }
+    if (d.nlshare != null) { renderInspector(); return; }
     if (d.vtog) { V[d.vtog] = t.checked; redraw(); return; }
     if (d.vspacing != null) { V.spacing = t.checked ? "eve" : "even"; redraw(); return; }
     if (d.addmode != null) { S.addMode = t.value; return; }
@@ -886,6 +940,7 @@
     if (ring > (s.rings || 0)) s.rings = ring;
     const rng = DE.RNG(Math.random() * 1e9), names = DE.NameGen(rng);
     const sec = DE.sectorOf(S.p, s), theme = DE.themeById(S.p, sec ? sec.theme : "frontier");
+    if (kind === "planet") DE.useNameLists(names, S.p, sec ? sec.id : 0);
     let b;
     if (kind === "star") { if (s.stars.length >= 4) return toast("Max 4 stars"); s.stars.push({ type: 1, scale: 0.6 }); S.selBody = "star:" + (s.stars.length - 1); }
     else {
@@ -905,7 +960,7 @@
     const p = S.p;
     switch (a) {
       case "new": if (!(await confirmDiscard())) return; {
-        const np = DE.newProject({ name: "Untitled Galaxy" }); np.factions = p.factions; np.themes = p.themes; np.vault = p.vault;
+        const np = DE.newProject({ name: "Untitled Galaxy" }); np.factions = p.factions; np.themes = p.themes; np.vault = p.vault; np.nameLists = p.nameLists;
         np.density = new Float32Array(np.gw * np.gh);
         np.sectors.push({ id: 0, name: "Core Worlds", kind: "core", theme: "core", seed: [np.gw / 2, np.gh / 2], layer: "L-core" });
         H.clear(); setProject(np); S.sectorPaint = 0; S.selSector = 0; setTool("sector"); S.brush = 3;
@@ -958,11 +1013,15 @@
       case "regensys": {
         const s = S.view === "system" ? sys() : DE.systemById(p, [...S.selected][0]); if (!s) return;
         commit(); const rng = DE.RNG(Math.random() * 1e9), sec = DE.sectorOf(p, s);
-        DE.genSystemContents(s, DE.themeById(p, sec ? sec.theme : "frontier"), rng, DE.NameGen(rng)); S.selBody = null; renderInspector(); redraw(); break;
+        DE.genSystemContents(s, DE.themeById(p, sec ? sec.theme : "frontier"), rng, DE.useNameLists(DE.NameGen(rng), p, sec ? sec.id : 0)); S.selBody = null; renderInspector(); redraw(); break;
       }
       case "addfaction": commit(); p.factions.push({ id: DE.uid("F"), name: "New Faction", color: "#" + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0") }); renderInspector(); break;
+      case "nladdp": return addNameFiles("planets");
+      case "nladds": return addNameFiles("sectors");
+      case "nlrenp": return renameFromLists("planets");
+      case "nlrens": return renameFromLists("sectors");
       case "addtheme": commit(); { const id = DE.uid("T"); p.themes.push({ id, name: "New Theme", color: "#7a8ab0", density: 0.3, despoiled: 0.2, ruins: 0.2, structures: 0.3, lanes: 0.8, desc: "" }); S.selTheme = id; } renderInspector(); break;
-      case "newsector": { commit(); const id = Math.max(-1, ...p.sectors.map((s) => s.id)) + 1; p.sectors.push({ id, name: DE.NameGen(DE.RNG(Math.random() * 1e9), new Set(p.sectors.map((s) => s.name))).sector(), kind: "core", theme: "core", seed: [0, 0], layer: targetContentLayer().id }); S.sectorPaint = id; S.selSector = id; renderInspector(); toast("New Core sector — paint it onto the map"); break; }
+      case "newsector": { commit(); const id = Math.max(-1, ...p.sectors.map((s) => s.id)) + 1; p.sectors.push({ id, name: DE.NameGen(DE.RNG(Math.random() * 1e9), new Set(p.sectors.map((s) => s.name))).sector(), kind: "core", theme: "core", seed: [0, 0], layer: targetContentLayer().id }); { const book = DE.NameBook(p, "sectors"); if (book) book.sector(p.sectors[p.sectors.length - 1]); } S.sectorPaint = id; S.selSector = id; renderInspector(); toast("New Core sector — paint it onto the map"); break; }
       case "secselect": S.selected = new Set(p.systems.filter((s) => DE.sectorIdAt(p, s.x, s.y) === S.selSector).map((s) => s.id)); renderInspector(); redraw(); break;
       case "secfill": commit(); p.systems.forEach((s) => { if (DE.sectorIdAt(p, s.x, s.y) === S.selSector) setOwner(s, S.faction); }); bumpOwners(); redraw(); renderInspector(); break;
       case "secregen": {
@@ -1339,7 +1398,7 @@
     });
     $("#hbGo").onclick = async () => {
       if (!info || info.error) return;
-      const r = await N.hbExport({ project: dir, mapText: DE.serialize(p), mapFile: st.mapFile, mode: st.mode, level: st.level, template: st.template, newLevel: st.newLevel, unitsPerPixel: +st.upp, playerFaction: st.player || "", overwriteMap: true, orbitScale: +st.orbit, moonScale: +st.moon, planetScale: +st.planet, starScale: +st.star });
+      const r = await N.hbExport({ project: dir, mapText: DE.serialize(Object.assign({}, p, { nameLists: undefined })), mapFile: st.mapFile, mode: st.mode, level: st.level, template: st.template, newLevel: st.newLevel, unitsPerPixel: +st.upp, playerFaction: st.player || "", overwriteMap: true, orbitScale: +st.orbit, moonScale: +st.moon, planetScale: +st.planet, starScale: +st.star });
       if (!r || r.error) return ask("Export failed: " + (r ? r.error : "no answer from the app"), { alert: true });
       localStorage.setItem("de_hb_mode", st.mode); localStorage.setItem("de_hb_level", r.level);
       closeModal();
@@ -1516,7 +1575,7 @@
         ${num("gExtra", "Extra lanes", o.lanesExtra, 0, 1, 0.05)}${num("gDeg", "Max lanes / system", o.maxDegree, 1, 10)}
         ${num("gEmp", "Seed empires", o.empires, 0, 14)}${num("gClaim", "Claimed share", o.claimed, 0, 1, 0.05)}
       </div>
-      <div class="hint">Your factions and themes are kept. Undo is available.</div>
+      <div class="hint">Your factions, themes and name lists are kept. Undo is available.</div>
     </div><div class="foot"><button data-close>Cancel</button><button class="primary" id="gGo">Generate</button></div>`);
     let shape = o.shape;
     // thumbnails
@@ -1586,7 +1645,7 @@
         toast(`Generated around your Core: ${p.systems.length} systems in ${p.sectors.length} sectors (${Math.round(performance.now() - t0)} ms)`, 4000);
         return;
       }
-      const np = DE.newProject({ name: S.p.name, gw: go.gw, gh: go.gh, seed: go.seed }); np.factions = S.p.factions; np.themes = S.p.themes; np.calendar = S.p.calendar; np.vault = S.p.vault;
+      const np = DE.newProject({ name: S.p.name, gw: go.gw, gh: go.gh, seed: go.seed }); np.factions = S.p.factions; np.themes = S.p.themes; np.calendar = S.p.calendar; np.vault = S.p.vault; np.nameLists = S.p.nameLists;
       const t0 = performance.now(); DE.generateGalaxy(np, go, mp);
       const path = S.path; setProject(np, path); markDirty();
       toast(`Generated ${np.systems.length} systems in ${np.sectors.length} sectors (${Math.round(performance.now() - t0)} ms)`, 3500);

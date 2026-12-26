@@ -25,6 +25,7 @@ The portable app is written to `dist/Derelict Empires Cartographer-win32-x64/`.
 | `app/index.html`, `app/style.css` | UI shell |
 | `app/js/data.js` | Reference data from the vault: star types, planet types, traits, themes, factions, name pools |
 | `app/js/core.js` | RNG/noise, project model, layers, map bounds resize, layer moves, save format, undo history, timeline |
+| `app/js/names.js` | Name lists: reads CSV files of planet and sector names, hands them out, renames an existing map |
 | `app/js/gen.js` | Procedural generation: galaxy shape → sectors (Core/Oblivion) → systems → hyperlanes → empires |
 | `app/js/galaxy.js` | Galaxy renderer: layer stack, territory borders, sectors, lanes, bounds frame, video overlay |
 | `app/js/system.js` | Solar-system view renderer |
