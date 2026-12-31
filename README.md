@@ -15,6 +15,10 @@ Needs Node.js 18+ (https://nodejs.org).
 
 The portable app is written to `dist/Derelict Empires Cartographer-win32-x64/`.
 
+    npm run release                                 (that, zipped)
+    npm run release -- --publish --notes notes.md   (and published on GitHub, where the Tool Manager installs it from:
+                                                     bump the version in package.json, commit and push first)
+
 ## Layout
 
 | File | What it does |

@@ -52,7 +52,8 @@ ipcMain.handle("autosaveWrite", async (_e, text) => {
 });
 ipcMain.on("autosaveRead", (e) => { try { e.returnValue = fs.readFileSync(autosaveFile(), "utf8"); } catch (err) { e.returnValue = null; } }); // null: none yet
 // Export to Hyperborea (hyperborea.js)
-ipcMain.handle("hbGuess", () => hb.guessProject(__dirname));
+// Installed by the Tool Manager the Cartographer isn't near the game, but it's started in the Derelict Empires folder.
+ipcMain.handle("hbGuess", () => hb.guessProject(__dirname) || hb.guessProject(process.cwd()));
 ipcMain.handle("hbPick", async () => {
   const r = await dialog.showOpenDialog(win, { title: "Hyperborea project folder (with the .hbproject file)", properties: ["openDirectory"] });
   refocus();
